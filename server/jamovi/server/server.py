@@ -104,7 +104,7 @@ class _Handlers:
         if ws is not None:
             return ws.session.modules
         if self._shared_modules is None:
-            mods = Modules(Settings(NoBackend()).group('modules'))
+            mods = Modules(Settings(backend=NoBackend()).group('modules'))
             try:
                 await mods.read()
             except FileNotFoundError:

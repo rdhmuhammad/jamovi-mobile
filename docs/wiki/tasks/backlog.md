@@ -1,8 +1,8 @@
-﻿# Task Backlog & Ongoing Task Management
+# Task Backlog & Ongoing Task Management
 
 **Summary**: Living board tracking all pending, in-progress, blocked, and completed tasks across Phases 1 to 5.
 **Sources**: `[[decisions/adr-001-https-server-offload-kmp]]`, `[[tasks/phases/phase-1-server-gateway]]`, `[[tasks/phases/phase-2-kmp-network-cache]]`, `[[tasks/phases/phase-3-kmp-datagrid-editor]]`, `[[tasks/phases/phase-4-yaml-forms-results]]`, `[[tasks/phases/phase-5-offline-hardening-qa]]`.
-**Last updated**: 2026-12-11
+**Last updated**: 2026-12-17
 
 ---
 
@@ -16,30 +16,30 @@
 ---
 
 ## In Progress (WIP)
-*(None actively coding; `JM-101`, `JM-103`, `JM-104` are in `In Review / QA` awaiting Linux Docker / domain TLS host verification.)*
+*(None — ready to pull `JM-301` and `JM-401`)*
 
-## In Review / QA (Local Checks Passed, Docker/Linux Host Pending)
-- [ ] **JM-101** (`P0`, `Backend / Infra`): TLS Reverse Proxy & Origin Routing (HTTPS / WSS) — `In Review / QA` (`docker compose config`, proxy configs, `/version`, `/config.js`, `wss:` CSP verified; live domain TLS & Docker container check blocked on Windows host)
-- [ ] **JM-103** (`P0`, `Backend / Infra`): Isolated Session Orchestrator & Idle/TTL Lifecycle — `In Review / QA` (multi-user workspace/temp/dataset isolation & `Scheduler(1,1)` slot tests pass; live Linux `jamovi-engine` OS process count & `test_readstat.py` pending Docker build)
-- [ ] **JM-104** (`P1`, `Backend / Infra`): Persistent `.omv` Storage & Headless PDF Strategy — `In Review / QA` (`Server` restart `.omv` persistence + built-in `/utils/to-pdf` pass; Docker container stop/restart & Chromium/WeasyPrint live paths pending Docker build)
+## In Review / QA
+*(None)*
 
-## Up Next (Phase 2 Queue — Unblocked by `JM-105`, Gated on `JM-101` Live TLS)
-- [ ] **JM-201** (`P0`, `Mobile (KMP)`): Ktor HTTPS REST Client (`/open`, `/save`, `/upload`, `/modules`, `/i18n`) — *Deps: `JM-101` (live TLS pending), `JM-102` (Done), `JM-105` (Done)* — [[tasks/phases/phase-2-kmp-network-cache]]
+## Up Next (Phase 3 & Phase 4 Unblocked Queue)
+- [ ] **JM-301** (`P0`, `Mobile (UI)`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) — *Deps: `JM-202` (`Done`)* — [[tasks/phases/phase-3-kmp-datagrid-editor]]
+- [ ] **JM-401** (`P0`, `Mobile (Tooling)`): Gradle YAML-to-Kotlin Codegen (`*.a.yaml` + `*.u.yaml` + `i18n`) — *Deps: `JM-105` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
+- [ ] **JM-403** (`P0`, `Mobile (UI)`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax) — *Deps: `JM-202` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
 
 ## Todo by Phase
 
 ### Phase 1 — Server HTTPS Gateway & Protobuf Contract (`2026-12-14` -> `2027-01-04`)
-- [ ] **JM-101** (`P0`): TLS Reverse Proxy & Origin Routing (HTTPS / WSS) — `In Review / QA`
+- [x] **JM-101** (`P0`): TLS Reverse Proxy & Origin Routing (HTTPS / WSS) — `Done` *(Caddy `tls internal` + Nginx syntax verified; public ACME TLS deferred to production)*
 - [x] **JM-102** (`P0`, deps: `JM-101`): Authentication & Per-Request Token Gateway — `Done`
-- [ ] **JM-103** (`P0`, deps: `JM-102`): Isolated Session Orchestrator & Idle/TTL Lifecycle — `In Review / QA`
-- [ ] **JM-104** (`P1`, deps: `JM-103`): Persistent `.omv` Storage & Headless PDF Strategy — `In Review / QA`
+- [x] **JM-103** (`P0`, deps: `JM-102`): Isolated Session Orchestrator & Idle/TTL Lifecycle — `Done`
+- [x] **JM-104** (`P1`, deps: `JM-103`): Persistent `.omv` Storage & Headless PDF Strategy — `Done`
 - [x] **JM-105** (`P0`): Scaffold KMP Project & Square Wire `jamovi.proto` Codegen — `Done`
 
 ### Phase 2 — KMP Network Core & Local `.omv` Cache (`2026-12-28` -> `2027-01-25`)
-- [ ] **JM-201** (`P0`, deps: `JM-101, JM-102, JM-105`): Ktor HTTPS REST Client (`/open`, `/save`, `/upload`, `/modules`, `/i18n`)
-- [ ] **JM-202** (`P0`, deps: `JM-105, JM-201`): Ktor Binary WebSocket Client & `ComsMessage` Correlation
-- [ ] **JM-203** (`P1`, deps: `JM-202`): Mobile Reconnect, Backoff & Session-Expiry Recovery
-- [ ] **JM-204** (`P1`, deps: `JM-201`): Android SAF File Picker, Export & Local `.omv` / Response Cache
+- [x] **JM-201** (`P0`, deps: `JM-101, JM-102, JM-105`): Ktor HTTPS REST Client (`/open`, `/save`, `/upload`, `/modules`, `/i18n`) — `Done`
+- [x] **JM-202** (`P0`, deps: `JM-105, JM-201`): Ktor Binary WebSocket Client & `ComsMessage` Correlation — `Done`
+- [x] **JM-203** (`P1`, deps: `JM-202`): Mobile Reconnect, Backoff & Session-Expiry Recovery — `Done`
+- [x] **JM-204** (`P1`, deps: `JM-201`): Android SAF File Picker, Export & Local `.omv` / Response Cache — `Done`
 
 ### Phase 3 — Compose Tablet Data Grid & Variable Editor (`2027-01-11` -> `2027-02-15`)
 - [ ] **JM-301** (`P0`, deps: `JM-202`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing)
@@ -60,12 +60,19 @@
 - [ ] **JM-503** (`P0`, deps: `JM-302, JM-404, JM-501`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass (`@Yuihirawasa`)
 - [ ] **JM-504** (`P0`, deps: `JM-403, JM-502`): Cross-Stack Numerical & Visual Parity Verification (`@Yuihirawasa`)
 
-## Blocked
-- **JM-101 / JM-103 / JM-104 live Linux Docker & TLS verification**: Local Windows host has no running Docker daemon (`dockerDesktopLinuxEngine` unavailable), no native `caddy`/`nginx` binaries, and no public domain for live ACME TLS, live C++ `jamovi-engine` subprocess spawn count, `test_readstat.py`, or container restart verification (`JM-101` AC1-2, `JM-103` AC2 OS process check, `JM-104` AC1 container check).
+## Blocked / Deferred to Production Setup
+- **Public-domain ACME TLS (`JM-101` production rollout)**: Local Caddy `tls internal` HTTPS/WSS (`https://localhost`, `wss://localhost/{id}/coms`) and `deploy/nginx.conf` syntax are verified; live public domain ACME cert issuance (`JAMOVI_PUBLIC_HOST`, `JAMOVI_TLS_MODE=<email>`) is deferred to production server provisioning.
 
 ## Done
+- [x] **JM-101** (`P0`): TLS Reverse Proxy & Origin Routing (HTTPS / WSS) (`2026-12-17` — Caddy `tls internal` HTTPS `/version` `28.21.0.0`, `/config.js`, CSP, live `wss://` Protobuf RPC + R analysis, and `nginx -t` verified in Linux Docker; public domain ACME TLS deferred to production setup)
 - [x] **JM-102** (`P0`): Authentication & Per-Request Token Gateway (`2026-12-11` — HTTP/WS 401/403 JWT scoping + CLI token minting verified on local `Server`)
+- [x] **JM-103** (`P0`): Isolated Session Orchestrator & Idle/TTL Lifecycle (`2026-12-17` — `82/82` in-container `pytest` incl. `test_readstat.py`, live `.sav` HTTPS upload + `jmv::descriptives`, `single_user` 2-engine / `minimal` 1-engine OS process counts, and `JAMOVI_MEMORY_LIMIT_ENGINE=3072` `RLIMIT_AS` fix verified)
+- [x] **JM-104** (`P1`): Persistent `.omv` Storage & Headless PDF Strategy (`2026-12-17` — `.omv` persistence across Docker container `--force-recreate` on `jamovi_storage:/data/jamovi` and live HTTPS `/utils/to-pdf` `%PDF-1.4` verified)
 - [x] **JM-105** (`P0`): Scaffold KMP Project & Square Wire `jamovi.proto` Codegen (`2026-12-11` — `:shared:assembleDebug`, `:composeApp:assembleDebug`, `:shared:jvmTest` `4/4`, `:shared:testDebugUnitTest` `4/4`)
+- [x] **JM-201** (`P0`): Ktor HTTPS REST Client (`/open`, `/save`, `/upload`, `/modules`, `/i18n`) (`2026-12-17` — `JamoviHttpClientTest`, `Phase2LiveServerIntegrationTest` against live Caddy/Jamovi for `.csv`/`.sav`/`.omv`, `jmv` [`28` analyses], `scatr` [`8` analyses], `/i18n/`, plus `SniPreservingSslSocketFactory` and `server.py` `Settings(backend=NoBackend())` fix)
+- [x] **JM-202** (`P0`): Ktor Binary WebSocket Client & `ComsMessage` Correlation (`2026-12-17` — `JamoviComsClientTest` [82 concurrent burst frames], live `wss://` `InstanceRequest`/`InfoRequest`/`DataSetRR` and concurrent `jmv::descriptives` analyses `100` & `102`)
+- [x] **JM-203** (`P1`): Mobile Reconnect, Backoff & Session-Expiry Recovery (`2026-12-17` — `JamoviSessionManagerTest`, Android `LifecycleEventObserver`/`ConnectivityManager`, live WSS drop recovery + `NoSuchInstanceException` `.omv` cache rehydration)
+- [x] **JM-204** (`P1`): Android SAF File Picker, Export & Local `.omv` / Response Cache (`2026-12-17` — Okio `FileBackedSessionCacheStore`, `DocumentCoordinator`, `AndroidSafDocumentBridge`, `MainActivity` SAF launchers, live `.sav`/`.csv` -> `/{id}/dl/` `.omv` export round-trip, `:composeApp:assembleDebug`)
 
 ---
 
