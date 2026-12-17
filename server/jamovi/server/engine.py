@@ -8,7 +8,10 @@ import threading
 import subprocess
 from enum import Enum
 
-import nanomsg
+try:
+    import nanomsg
+except ImportError:
+    nanomsg = None
 
 from .jamovi_pb2 import ComsMessage
 from .jamovi_pb2 import AnalysisStatus
@@ -185,6 +188,8 @@ class Engine:
             if self._monitor is not None:
                 self._monitor.monitor(self._process)
 
+            if nanomsg is None:
+                raise RuntimeError('nanomsg package is required to start jamovi-engine')
             self._socket = nanomsg.Socket(nanomsg.PAIR)
             self._socket._set_recv_timeout(500)
 

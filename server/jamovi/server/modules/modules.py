@@ -343,13 +343,15 @@ class Modules:
 
     async def _reread_installed(self):
 
-        module_path = conf.get('modules_path')
+        module_path = conf.get('modules_path') or ''
         user_module_path = None
 
-        if os.name != 'nt':
-            module_paths = module_path.split(':')
+        if not module_path:
+            module_paths = []
+        elif os.name != 'nt':
+            module_paths = [p for p in module_path.split(':') if p]
         else:
-            module_paths = module_path.split(';')
+            module_paths = [p for p in module_path.split(';') if p]
 
         user_module_path = os.path.join(Dirs.app_data_dir(), 'modules')
         os.makedirs(user_module_path, exist_ok=True)

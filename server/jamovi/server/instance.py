@@ -52,6 +52,7 @@ from collections import namedtuple
 from tempfile import NamedTemporaryFile
 from tempfile import mktemp
 from tempfile import mkstemp
+from tempfile import gettempdir
 
 from .dataset import StoreFactory
 
@@ -158,6 +159,30 @@ class Instance:
             return next(iter(self._controllers.values()))
         return self._controllers[dataset_id]
 
+    def _workspace_root(self) -> str | None:
+        ws = getattr(self._session, 'workspace_path', None)
+        if ws:
+            return os.path.realpath(ws)
+        configured = conf.get('storage_path', None)
+        if configured:
+            p = os.path.realpath(os.path.join(configured, 'projects'))
+            os.makedirs(p, exist_ok=True)
+            return p
+        return None
+
+    def _resolve_workspace_path(self, raw_path: str, prefix: str) -> str:
+        ws_root = self._workspace_root()
+        if ws_root is None:
+            raise PermissionError('Persistent workspace storage is not configured')
+        rel = raw_path[len(prefix):].lstrip('/\\')
+        if not rel:
+            return ws_root
+        candidate = os.path.realpath(os.path.join(ws_root, rel))
+        if os.path.commonpath([ws_root, candidate]) != ws_root:
+            raise PermissionError('Workspace path escapes sandbox')
+        os.makedirs(os.path.dirname(candidate), exist_ok=True)
+        return candidate
+
     def _normalise_path(self, path):
 
         if path.startswith('{{Temp}}'):
@@ -166,6 +191,8 @@ class Instance:
             temp_path = self.temp_path()
             os.makedirs(temp_path, exist_ok=True)
             nor_path = mktemp(suffix=ext, dir=temp_path)
+        elif path.startswith('{{Workspace}}'):
+            nor_path = self._resolve_workspace_path(path, '{{Workspace}}')
         elif path.startswith('{{SessionTemp}}'):
             # these are written by the engine (i.e. 'action' results) and
             # opened by the client, so guard against directory traversal
@@ -174,7 +201,10 @@ class Instance:
             if os.path.commonpath([session_temp, nor_path]) != session_temp:
                 raise PermissionError()
         elif path.startswith('{{Documents}}'):
-            nor_path = path.replace('{{Documents}}', Dirs.documents_dir())
+            if self._perms.open.local is False and self._workspace_root() is not None:
+                nor_path = self._resolve_workspace_path(path, '{{Documents}}')
+            else:
+                nor_path = path.replace('{{Documents}}', Dirs.documents_dir())
         elif path.startswith('{{Downloads}}'):
             nor_path = path.replace('{{Downloads}}', Dirs.downloads_dir())
         elif path.startswith('{{Desktop}}'):
@@ -242,6 +272,16 @@ class Instance:
         if path.startswith(temp_path):
             return path.replace(temp_path, '{{Temp}}')
 
+        ws_root = self._workspace_root()
+        if ws_root:
+            real_candidate = os.path.realpath(path)
+            try:
+                if os.path.commonpath([ws_root, real_candidate]) == ws_root:
+                    rel = os.path.relpath(real_candidate, ws_root).replace('\\', '/')
+                    return '{{Workspace}}' if rel == '.' else f'{{{{Workspace}}}}/{rel}'
+            except ValueError:
+                pass
+
         try:
             documents_dir = Dirs.documents_dir()
             if path.startswith(documents_dir):
@@ -260,6 +300,13 @@ class Instance:
             desktop_dir = Dirs.desktop_dir()
             if path.startswith(desktop_dir):
                 return path.replace(desktop_dir, '{{Desktop}}')
+        except Exception:
+            pass
+
+        try:
+            sys_temp = os.path.realpath(gettempdir())
+            if os.path.commonpath([sys_temp, os.path.realpath(path)]) == sys_temp:
+                return path
         except Exception:
             pass
 
@@ -592,6 +639,9 @@ class Instance:
                 if path != '':
                     path = self._virtualise_path(path)
                     abs_path = self._normalise_path(path)
+                elif self._perms.browse.local is False and self._workspace_root() is not None:
+                    path = '{{Workspace}}'
+                    abs_path = self._workspace_root()
                 else:
                     path = '{{Documents}}'
                     abs_path = Dirs.documents_dir()
@@ -708,7 +758,9 @@ class Instance:
                 self._coms.send(response, self._instance_id, request)
 
             else:
-                if self._perms.browse.local is False:
+                if not path.startswith('{{Workspace}}') and self._perms.browse.local is False:
+                    raise PermissionError()
+                if path.startswith('{{Workspace}}') and self._workspace_root() is None:
                     raise PermissionError()
 
                 entries = [ ]
@@ -841,6 +893,9 @@ class Instance:
                     if self._perms.save.download is False:
                         raise PermissionError()
                     trigger_download = True
+                elif path.startswith('{{Workspace}}'):
+                    if self._workspace_root() is None:
+                        raise PermissionError()
                 else:
                     if self._perms.save.local is False:
                         raise PermissionError()
@@ -1054,6 +1109,9 @@ class Instance:
             # a data set produced by an analysis (an 'action' result);
             # it lives in the session temp, not the upload sandbox
             pass
+        elif path.startswith('{{Workspace}}'):
+            if self._workspace_root() is None:
+                raise PermissionError()
         elif is_url(path):
             if self._perms.open.remote is False:
                 raise PermissionError()
@@ -1062,11 +1120,12 @@ class Instance:
             if self._perms.open.upload is False:
                 raise PermissionError()
             if self._perms.open.local is False:
-                temp_dir = conf.get('upload_path', None)
+                temp_dir = getattr(self._session, 'upload_path', None) or conf.get('upload_path', None)
                 # prevent directory traversal attacks
                 if temp_dir is None:
                     raise PermissionError()
-                path = os.path.join(temp_dir, path)
+                temp_dir = os.path.realpath(temp_dir)
+                path = os.path.realpath(os.path.join(temp_dir, path))
                 if os.path.commonpath([temp_dir, path]) != temp_dir:
                     raise PermissionError()
 

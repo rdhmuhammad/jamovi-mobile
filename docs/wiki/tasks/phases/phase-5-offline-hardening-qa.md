@@ -1,0 +1,43 @@
+﻿# Phase 5 Backlog: Offline Queue, Server Hardening & Tab S10 Lite QA
+
+**Summary**: Add offline viewing/edit queueing, soak-test server limits, package the sideloaded `targetSdk 35+` APK, and complete Galaxy Tab S10 Lite QA (`2027-02-22` to `2027-03-22`).
+**Sources**: `server/jamovi/server/permissions.py`, `engine.py`, `__main__.py`, `jmv/tests/testthat/` (`2026-12-10`).
+**Last updated**: 2026-12-10
+
+---
+
+## Tasks
+
+### `JM-501` — Offline Cached `.omv` Viewer & Reconnect Sync Banner
+- **Status**: `Todo` | **Priority**: `P1` | **Owner**: `Mobile (KMP)` | **Dependencies**: `JM-203`, `JM-204`, `JM-403`
+- **Scope**: Allow opening previously synced `.omv` snapshots and viewing cached tables/plots offline, showing a clear "Offline: edits queued / analyses require server connection" banner until HTTPS/WSS returns.
+- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../offline/`
+- **Acceptance Criteria**:
+  1. Enabling airplane mode still allows browsing recently opened datasets and results without crashes, and reconnects cleanly when Wi-Fi resumes.
+
+### `JM-502` — Server Memory, Engine Limit & Concurrency Soak Testing
+- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Backend / QA` | **Dependencies**: `JM-103`, `JM-104`
+- **Scope**: Benchmark `jamovi.server` under single-user (`2 GB` tuned / `4 GB` standard) and multi-user container limits using `memory_limit_engine`, `memory_limit_session`, `analysis_duration_limit`, and `permissions_max_rows`/`permissions_max_columns` with heavy `lavaan`, `BayesFactor`, and `anovaRM` runs.
+- **Likely files**: `server/`, `docker-compose.yaml`, `tests/`.
+- **Acceptance Criteria**:
+  1. Measured peak RSS, CPU, and disk usage are documented in `[[tasks/executive-summary]]` (replacing inferred sizing estimates).
+  2. Oversized jobs hit graceful timeout/memory errors without OOM-crashing the host VM.
+
+### `JM-503` — Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass
+- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `QA (@Yuihirawasa) / Mobile` | **Dependencies**: `JM-302`, `JM-404`, `JM-501`
+- **Scope**: Build signed release APK (`targetSdk 35+`, `arm64-v8a` optimized), verify sideload installation on Android 15+ (including Samsung One UI Auto Blocker flow), and run full touch, S Pen, split-screen, and rotation QA on Samsung Galaxy Tab S10 Lite (`1320x2112`).
+- **Likely files**: `mobile/androidApp/build.gradle.kts`, QA checklist report.
+- **Acceptance Criteria**:
+  1. APK size is verified compact (no bundled R/Python runtime) and installs cleanly via sideloading on Tab S10 Lite.
+  2. QA sign-off checklist passes with zero P0/P1 layout, input, or crash bugs.
+
+### `JM-504` — Cross-Stack Numerical & Visual Parity Verification
+- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `QA (@Yuihirawasa) / Backend` | **Dependencies**: `JM-403`, `JM-502`
+- **Scope**: Run representative datasets (`.csv`, `.sav`, `.omv`) across `ttestIS`, `anova`, `anovaRM`, `linReg`, `pca`, `cfa`, and `plots` through the KMP tablet client against the HTTPS server and verify displayed values, footnotes, and plots match desktop `jamovi` v28.21.
+- **Likely files**: `jmv/tests/testthat/`, QA parity matrix.
+- **Acceptance Criteria**:
+  1. 100% numeric and structural match between KMP `ResultsView` and desktop `jamovi` on all benchmarked analyses.
+
+## Related pages
+- [[tasks/backlog]]
+- [[tasks/executive-summary]]

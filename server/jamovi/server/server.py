@@ -16,7 +16,13 @@ from shutil import rmtree
 from aiohttp import web
 
 from .clientconnection import client_connection_handler
-from .session import Session
+from .orchestrator import SessionOrchestrator
+from .auth import AuthError, PRINCIPAL_KEY, Principal, TokenAuthenticator, make_auth_middleware
+from .pdfexport import ClientPdfDelegatedError, render_html_file_to_pdf
+from .modules import Modules
+from .settings import Settings
+from .backend import NoBackend
+from . import i18n as i18n_mod
 from .utils import conf
 from .appinfo import app_info
 from jamovi.core import Dirs
@@ -64,11 +70,11 @@ def _opened(instance_id: str) -> str:
 
 
 class _Handlers:
-    """All aiohttp route handlers, grouped by the session and config they share."""
+    """All aiohttp route handlers, grouped by the orchestrator and config they share."""
 
-    def __init__(self, session, client_path: str, assets_path: str, i18n_path: str,
+    def __init__(self, orchestrator: SessionOrchestrator, client_path: str, assets_path: str, i18n_path: str,
                  dev_server: str | None, cache_headers: dict, server):
-        self._session = session
+        self._orchestrator = orchestrator
         self._client_path = client_path
         self._assets_path = assets_path
         self._i18n_path = i18n_path
@@ -76,22 +82,35 @@ class _Handlers:
         self._cache_headers = cache_headers
         self._server = server  # for _pdfify and _roots
         self._i18n_manifest_cache: dict = {}
-        self._download_real_path = os.path.realpath(session.session_path)
+        self._shared_modules: Modules | None = None
 
-    # -- auth -----------------------------------------------------------------
+    def _principal(self, request: web.Request) -> Principal:
+        principal = request.get(PRINCIPAL_KEY)
+        if isinstance(principal, Principal):
+            return principal
+        return Principal(user_id='default', auth_mode='none')
 
-    def _auth_error(self, request: web.Request) -> web.Response | None:
-        key_required = conf.get('access_key', '')
-        if not key_required:
-            return None
-        key_provided = request.cookies.get('access_key')
-        if key_provided is None:
-            return web.Response(content_type='text/plain',
-                text=f'{{"status":"error","message":{json.dumps(_("Authentication required"))}}}\n')
-        if key_provided != key_required:
-            return web.Response(content_type='text/plain',
-                text=f'{{"status":"error","message":{json.dumps(_("Authentication failure"))}}}\n')
-        return None
+    async def _get_or_create_workspace(self, request: web.Request):
+        return await self._orchestrator.get_or_create_workspace(self._principal(request).user_id)
+
+    def _get_workspace(self, request: web.Request):
+        return self._orchestrator.get_workspace(self._principal(request).user_id)
+
+    def _get_authorized_instance(self, request: web.Request, instance_id: str):
+        return self._orchestrator.get_authorized_instance(self._principal(request), instance_id)
+
+    async def _modules_for(self, request: web.Request) -> Modules:
+        ws = self._get_workspace(request)
+        if ws is not None:
+            return ws.session.modules
+        if self._shared_modules is None:
+            mods = Modules(Settings(NoBackend()).group('modules'))
+            try:
+                await mods.read()
+            except FileNotFoundError:
+                pass
+            self._shared_modules = mods
+        return self._shared_modules
 
     # -- simple ---------------------------------------------------------------
 
@@ -103,7 +122,9 @@ class _Handlers:
         js = f'window.config = {{"client":{{"roots":["{r[0]}","{r[1]}","{r[2]}"]}}}}'
         return web.Response(text=js, content_type='application/javascript')
 
-    async def datasets(self, _: web.Request) -> web.Response:
+    async def datasets(self, request: web.Request) -> web.Response:
+        ws = self._get_workspace(request)
+        items = ws.session.items() if ws is not None else ()
         rows = [
             {
                 'id': id,
@@ -112,59 +133,60 @@ class _Handlers:
                 'rowCount': inst.project.get_dataset().row_count,
                 'columnCount': inst.project.get_dataset().column_count,
             }
-            for id, inst in self._session.items()
+            for id, inst in items
             if inst.project.has_datasets
         ]
         return web.Response(text=json.dumps(rows), content_type='application/json',
             headers={'Cache-Control': 'private, no-store, must-revalidate, max-age=0'})
 
+    async def projects(self, request: web.Request) -> web.Response:
+        principal = self._principal(request)
+        items = self._orchestrator.list_user_projects(principal.user_id)
+        return web.json_response(
+            {'projects': items},
+            headers={'Cache-Control': 'private, no-store, must-revalidate, max-age=0'},
+        )
+
     async def settings(self, request: web.Request) -> web.Response:
-        self._session.apply_settings(json.loads((await request.read()).decode('utf-8')))
+        ws = await self._get_or_create_workspace(request)
+        ws.session.apply_settings(json.loads((await request.read()).decode('utf-8')))
         return web.Response(status=200)
 
-    async def end(self, _: web.Request) -> web.Response:
-        self._session.stop()
+    async def end(self, request: web.Request) -> web.Response:
+        await self._orchestrator.close_user_workspace(self._principal(request).user_id)
+        if self._server._stdin_slave:
+            self._server.stop()
         return web.Response(status=200)
 
     # -- open / save ----------------------------------------------------------
 
     async def entry(self, request: web.Request) -> web.Response:
-        required_key = conf.get('access_key', '')
-        if required_key:
-            provided_key = request.rel_url.query.get('access_key')
-            if provided_key is None:
-                return web.Response(status=401, content_type='text/html',
-                    text='<h1>access key required</h1>'
-                         '<p>You must append ?access_key=... onto your URL</p>')
-            if provided_key != required_key:
-                return web.Response(status=401, content_type='text/html',
-                    text='<h1>auth failed</h1><p>provided access key is not correct</p>')
-
-        instance = await self._session.create()
+        ws = await self._get_or_create_workspace(request)
+        instance = await ws.session.create()
         query = f'?{request.query_string}' if request.query_string else ''
         exc = web.HTTPFound(location=f'{instance.id}/{query}')
-        if required_key:
+        provided_key = request.rel_url.query.get('access_key')
+        if provided_key and conf.get('access_key', ''):
             exc.set_cookie('access_key', provided_key)
         raise exc
 
     async def open_get(self, request: web.Request) -> web.Response:
-        err = self._auth_error(request)
-        if err is not None:
-            return err
-
         instance_id = request.match_info.get('instance_id')
-        instance = None
         url = request.rel_url.query.get('url', '')
-        self._session.set_language(request.headers.get('Accept-Language', 'en'))
 
         if instance_id:
-            instance = self._session.get(instance_id)
-            if instance is None:
+            ws, instance = self._get_authorized_instance(request, instance_id)
+            if ws is None or instance is None:
                 return web.Response(content_type='text/plain',
                     text=f'{{"status":"terminated",'
                          f'"message":{json.dumps(_("This data set is no longer available"))}}}')
+            ws.session.set_language(request.headers.get('Accept-Language', 'en'))
             if url == '' and instance.project.has_datasets:
                 return web.Response(status=204)
+        else:
+            ws = await self._get_or_create_workspace(request)
+            ws.session.set_language(request.headers.get('Accept-Language', 'en'))
+            instance = None
 
         title = request.rel_url.query.get('title')
         is_temp = 'temp' in request.rel_url.query
@@ -180,7 +202,7 @@ class _Handlers:
         parts = []
         try:
             if instance is None:
-                instance = await self._session.create()
+                instance = await ws.session.create()
             stream = instance.open(url, title, is_temp, ext)
             async for progress in stream:
                 p, n = progress
@@ -195,34 +217,46 @@ class _Handlers:
 
         return web.Response(content_type='text/plain', text=''.join(parts))
 
-    async def _instance_for_open(self, options: dict):
+    async def _instance_for_open(self, session, options: dict):
         # the instance to open into, and whether it's open already
         try:
             from .extras import instance_for_open
         except ImportError:
-            return await self._session.create(), False
-        return await instance_for_open(self._session, options)
+            return await session.create(), False
+        return await instance_for_open(session, options)
 
     async def open_post(self, request: web.Request) -> web.StreamResponse:
-        err = self._auth_error(request)
-        if err is not None:
-            return err
+        instance_id = request.match_info.get('instance_id')
+        existing_instance = None
+        if instance_id:
+            ws, existing_instance = self._get_authorized_instance(request, instance_id)
+            if ws is None or existing_instance is None:
+                return web.Response(status=404, text='404: Not Found')
+        else:
+            ws = await self._get_or_create_workspace(request)
 
-        # in cloud mode, local paths must be inside upload_path
-        upload_path = conf.get('upload_path')
+        upload_path = ws.upload_dir
         os.makedirs(upload_path, exist_ok=True)
-        try:
-            fields, files = await read_upload_form(request, upload_path)
-        except ValueError:
-            return web.Response(status=400, text='400: Bad Request')
-
+        files = []
         options: dict = {}
-        try:
-            options_dict = json.loads(fields.get('options', '{}'))
-            if isinstance(options_dict, dict):
-                options = options_dict
-        except ValueError:
-            pass
+        if request.content_type == 'application/json':
+            try:
+                body_json = await request.json()
+                if isinstance(body_json, dict):
+                    options = body_json
+            except ValueError:
+                return web.Response(status=400, text='400: Bad Request')
+        else:
+            try:
+                fields, files = await read_upload_form(request, upload_path)
+            except ValueError:
+                return web.Response(status=400, text='400: Bad Request')
+            try:
+                options_dict = json.loads(fields.get('options', '{}'))
+                if isinstance(options_dict, dict):
+                    options = options_dict
+            except ValueError:
+                pass
 
         file_path: str
         file_title = None
@@ -239,9 +273,6 @@ class _Handlers:
             if uploaded.ours:
                 remove_after = True  # it's our temp file
             else:
-                # an upload accelerator's copy, in upload_path, is ours to
-                # remove once read too. anything outside it is someone's own
-                # file, and is left alone
                 real = os.path.realpath(uploaded.path)
                 root = os.path.realpath(upload_path)
                 try:
@@ -256,12 +287,15 @@ class _Handlers:
         else:
             return web.Response(status=400, text='400: Bad Request')
 
-        self._session.set_language(request.headers.get('Accept-Language', 'en'))
+        ws.session.set_language(request.headers.get('Accept-Language', 'en'))
 
         resp = web.StreamResponse(headers={'Content-Type': 'text/plain'})
         await resp.prepare(request)
         try:
-            instance, is_open = await self._instance_for_open(options)
+            if existing_instance is not None:
+                instance, is_open = existing_instance, False
+            else:
+                instance, is_open = await self._instance_for_open(ws.session, options)
             if is_open:
                 if remove_after:
                     os.remove(file_path)
@@ -287,7 +321,7 @@ class _Handlers:
 
     async def save(self, request: web.Request) -> web.StreamResponse:
         instance_id = request.match_info['instance_id']
-        instance = self._session.get(instance_id)
+        _ws, instance = self._get_authorized_instance(request, instance_id)
         if instance is None:
             return web.Response(status=404, text='404: Not Found')
 
@@ -353,8 +387,8 @@ class _Handlers:
         # the user chose in the native dialog -- which is only honoured where
         # opening local files is allowed
         instance_id = request.match_info['instance_id']
-        instance = self._session.get(instance_id)
-        if instance is None:
+        ws, instance = self._get_authorized_instance(request, instance_id)
+        if ws is None or instance is None:
             return web.Response(status=404, text='404: Not Found')
 
         session_files = instance.session_files
@@ -369,7 +403,7 @@ class _Handlers:
         except ValueError:
             return web.Response(status=400, text='400: Bad Request')
 
-        upload_path = os.path.realpath(conf.get('upload_path'))
+        upload_path = os.path.realpath(ws.upload_dir)
         files: list[dict] = []
         try:
             for f in uploaded:
@@ -406,7 +440,7 @@ class _Handlers:
     async def resource(self, request: web.Request) -> web.Response:
         instance_id = request.match_info['instance_id']
         resource_id = request.match_info['resource_id']
-        instance = self._session.get(instance_id)
+        _ws, instance = self._get_authorized_instance(request, instance_id)
         if instance is None:
             return web.Response(status=404, content_type='text/html',
                 text=f'<h1>404</h1>instance {instance_id} could not be found')
@@ -421,7 +455,12 @@ class _Handlers:
             headers['X-Accel-Redirect'] = f'/{xaccel_root}/{instance_id}/{resource_id}'
             return web.Response(content_type=ct or 'application/octet-stream', headers=headers)
 
-        resource_path = instance.get_path_to_resource(resource_id)
+        inst_real = os.path.realpath(instance.instance_path)
+        resource_path = os.path.realpath(instance.get_path_to_resource(resource_id))
+        if os.path.commonpath([inst_real, resource_path]) != inst_real:
+            return web.Response(status=403, content_type='text/html', text='<h1>403</h1>verboten')
+        if not os.path.isfile(resource_path):
+            return web.Response(status=404, content_type='text/html', text='<h1>404</h1>resource not found')
         headers['Cache-Control'] = 'private, no-cache, must-revalidate, max-age=0'
         with open(resource_path, 'rb') as f:
             body = f.read()
@@ -432,17 +471,19 @@ class _Handlers:
         instance_id = request.match_info['instance_id']
         analysis_id = request.match_info['analysis_id']
         path = request.match_info['path']
-        instance = self._session.get(instance_id)
-        if instance is None:
+        ws, instance = self._get_authorized_instance(request, instance_id)
+        if ws is None or instance is None:
             return web.Response(status=404, content_type='text/html',
                 text=f'<h1>404</h1>instance {instance_id} could not be found')
 
         analysis = instance.analyses.get(int(analysis_id))
+        if analysis is None:
+            return web.Response(status=404, content_type='text/html', text='<h1>404</h1>analysis not found')
         module_name = analysis.ns
-        module_path = self._session.modules.get(module_name).path
-        asset_path = os.path.join(module_path, 'R', analysis.ns, path)
+        module_path = os.path.realpath(ws.session.modules.get(module_name).path)
+        asset_path = os.path.realpath(os.path.join(module_path, 'R', analysis.ns, path))
 
-        if not asset_path.startswith(module_path):
+        if os.path.commonpath([module_path, asset_path]) != module_path:
             return web.Response(status=403, content_type='text/html', text='<h1>403</h1>verboten')
 
         ct, enc = mimetypes.guess_type(asset_path)
@@ -458,7 +499,8 @@ class _Handlers:
         module_name = request.match_info['module_name']
         code = request.match_info['code']
         try:
-            module_path = self._session.modules.get(module_name).path
+            modules = await self._modules_for(request)
+            module_path = modules.get(module_name).path
             defn_path = os.path.join(module_path, 'R', module_name, 'i18n', f'{code}.json')
             with open(defn_path, 'rb') as f:
                 body = f.read()
@@ -470,7 +512,8 @@ class _Handlers:
     async def module_descriptor(self, request: web.Request) -> web.Response:
         module_name = request.match_info['module_name']
         try:
-            module_path = self._session.modules.get(module_name).path
+            modules = await self._modules_for(request)
+            module_path = modules.get(module_name).path
             defn_path = os.path.join(module_path, 'jamovi-full.yaml')
             with open(defn_path, 'rb') as f:
                 body = f.read()
@@ -482,7 +525,8 @@ class _Handlers:
         module_name = request.match_info['module_name']
         group = request.match_info['group']
         try:
-            module = self._session.modules.get(module_name)
+            modules = await self._modules_for(request)
+            module = modules.get(module_name)
             module_path = os.path.realpath(module.path)
             icon_path = os.path.realpath(os.path.join(module_path, module.menu_icons[group]))
             if os.path.commonpath([module_path, icon_path]) != module_path:
@@ -506,7 +550,8 @@ class _Handlers:
         analysis_name = request.match_info['analysis_name']
         part = request.match_info.get('part') or 'js'
         try:
-            module_path = self._session.modules.get(module_name).path
+            modules = await self._modules_for(request)
+            module_path = modules.get(module_name).path
             if part == 'js':
                 path = os.path.join(module_path, 'ui', analysis_name.lower() + '.' + part)
             else:
@@ -523,11 +568,22 @@ class _Handlers:
         with NamedTemporaryFile(suffix='.html', delete=False) as f:
             f.write(body)
             html_path = f.name
+        pdf_path = None
         try:
-            pdf_path = await self._server._pdfify(html_path)
-            with open(pdf_path, 'rb') as f:
-                content = f.read()
+            if self._server._stdin_slave:
+                pdf_path = await self._server._pdfify(html_path)
+                with open(pdf_path, 'rb') as f:
+                    content = f.read()
+                return web.Response(body=content, content_type='application/pdf')
+
+            backend = str(conf.get('pdf_backend', 'auto') or 'auto')
+            content = await render_html_file_to_pdf(html_path, backend=backend)
             return web.Response(body=content, content_type='application/pdf')
+        except ClientPdfDelegatedError as e:
+            return web.json_response(
+                {'status': 'error', 'code': 'client_pdf_delegated', 'message': str(e)},
+                status=501,
+            )
         except Exception as e:
             return web.Response(status=500, text=str(e))
         finally:
@@ -535,22 +591,33 @@ class _Handlers:
                 os.remove(html_path)
             except OSError:
                 pass
+            if pdf_path:
+                try:
+                    os.remove(pdf_path)
+                except OSError:
+                    pass
 
-    async def i18n_manifest(self, _: web.Request) -> web.Response:
+    async def i18n_manifest(self, request: web.Request) -> web.Response:
         if 'data' not in self._i18n_manifest_cache:
             with open(os.path.join(self._i18n_path, 'manifest.json'), encoding='utf-8') as f:
                 self._i18n_manifest_cache['data'] = json.load(f)
         manifest = self._i18n_manifest_cache['data']
-        current = self._session.get_language()
+        ws = self._get_workspace(request)
+        current = ws.session.get_language() if ws is not None else i18n_mod.get_language()
         if current:
             manifest = dict(manifest)
             manifest['current'] = current
         return web.Response(text=json.dumps(manifest), content_type='application/json')
 
     async def download(self, request: web.Request) -> web.Response:
-        path = request.match_info['path']
-        filepath = os.path.realpath(os.path.join(self._download_real_path, path))
-        if not filepath.startswith(self._download_real_path):
+        raw_path = request.match_info['path']
+        instance_id = raw_path.split('/dl/', 1)[0].strip('/')
+        ws, instance = self._get_authorized_instance(request, instance_id)
+        if ws is None or instance is None:
+            raise web.HTTPNotFound()
+        session_real_path = os.path.realpath(ws.session.session_path)
+        filepath = os.path.realpath(os.path.join(session_real_path, raw_path))
+        if os.path.commonpath([session_real_path, filepath]) != session_real_path:
             raise web.HTTPForbidden()
         if not os.path.isfile(filepath):
             raise web.HTTPNotFound()
@@ -570,22 +637,16 @@ class _Handlers:
                             headers=headers)
 
     async def download_temp(self, request: web.Request) -> web.Response:
-        # a file produced by an analysis 'openExternal' action. it lives in
-        # the 'external' subdir of session temp (where jmvcore puts it; the
-        # rest of session temp, i.e. File option uploads, isn't reachable
-        # here) and is one-shot: the client fetches it once, to download or
-        # to hand to the OS, and it's removed once served so it doesn't
-        # count against the session's file storage cap
         instance_id = request.match_info['instance_id']
-        instance = self._session.get(instance_id)
-        if instance is None:
+        ws, instance = self._get_authorized_instance(request, instance_id)
+        if ws is None or instance is None:
             raise web.HTTPNotFound()
         if instance.perms.save.download is False:
             raise web.HTTPForbidden()
 
-        external_real_path = os.path.realpath(os.path.join(self._session.session_temp, 'external'))
+        external_real_path = os.path.realpath(os.path.join(ws.session.session_temp, 'external'))
         filepath = os.path.realpath(os.path.join(external_real_path, request.match_info['filename']))
-        if os.path.dirname(filepath) != external_real_path:
+        if os.path.commonpath([external_real_path, filepath]) != external_real_path:
             raise web.HTTPForbidden()
         if not os.path.isfile(filepath):
             raise web.HTTPNotFound()
@@ -593,9 +654,6 @@ class _Handlers:
         filename = request.rel_url.query.get('filename') or os.path.basename(filepath)
         ct, enc = mimetypes.guess_type(filename)
         headers = {
-            # 'attachment' is load-bearing: the browser client fetches this
-            # in a hidden iframe, and this is what stops, say, an .html from
-            # being rendered same-origin with the app. nosniff likewise
             'Content-Disposition': content_disposition(filename),
             'X-Content-Type-Options': 'nosniff',
         }
@@ -611,7 +669,11 @@ class _Handlers:
                             headers=headers)
 
     async def websocket(self, request: web.Request) -> web.WebSocketResponse:
-        return await client_connection_handler(request, self._session)
+        instance_id = request.match_info['instance_id']
+        ws, instance = self._get_authorized_instance(request, instance_id)
+        if ws is None or instance is None:
+            raise web.HTTPNotFound()
+        return await client_connection_handler(request, ws.session)
 
     # -- route registration ---------------------------------------------------
 
@@ -643,13 +705,14 @@ class _Handlers:
             r'/modules/{module_name:[0-9a-zA-Z]+}/menu-icons/{group:.+}',
             self.module_menu_icon)
         router.add_get(
-            r'/analyses/{module_name:[0-9a-zA-Z]+}/{analysis_name:[0-9a-zA-Z]+}/{part:[.0-9a-zA-Z]+}',
+            r'/analyses/{module_name:(?!assets$)[0-9a-zA-Z]+}/{analysis_name:[0-9a-zA-Z]+}/{part:[.0-9a-zA-Z]+}',
             self.analysis_descriptor)
         router.add_get(
-            r'/analyses/{module_name:[0-9a-zA-Z]+}/{analysis_name:[0-9a-zA-Z]+}',
+            r'/analyses/{module_name:(?!assets$)[0-9a-zA-Z]+}/{analysis_name:[0-9a-zA-Z]+}',
             self.analysis_descriptor)
         router.add_post('/utils/to-pdf', self.pdf)
         router.add_get('/api/datasets', self.datasets)
+        router.add_get('/api/projects', self.projects)
         router.add_get('/i18n/', self.i18n_manifest)
         router.add_get(r'/i18n/{path:.+}', make_static_dir_handler(self._i18n_path))
 
@@ -675,6 +738,7 @@ class _Handlers:
             router.add_get(r'/{path:.*}', make_forward(ds))
         else:
             analysisui_path = os.path.join(cp, 'analysisui.html')
+            router.add_get('/version', self.version)
             router.add_get(r'/{instance_id:[-0-9a-f]+}/',
                 make_single_file_handler(analysisui_path, 'text/html', ch))
             router.add_get(r'/assets/{path:.+}', make_static_dir_handler(ap, ch))
@@ -699,6 +763,7 @@ class _Handlers:
             router.add_get(r'/{path:.*}', make_forward(ds))
         else:
             resultsview_path = os.path.join(cp, 'resultsview.html')
+            router.add_get('/version', self.version)
             router.add_get(r'/{instance_id:[-0-9a-z]+}/{analysis_id:[0-9]+}/',
                 make_single_file_handler(resultsview_path, 'text/html', ch))
             router.add_get(r'/assets/{path:.+}', make_static_dir_handler(ap, ch))
@@ -730,6 +795,7 @@ class Server:
         mimetypes.add_type('font/woff', '.woff')
 
         self._session = None
+        self._orchestrator: SessionOrchestrator | None = None
         self._session_id = session_id if session_id is not None else str(uuid.uuid4())
         self._ioloop = asyncio.get_event_loop()
         self._host = bind_host
@@ -737,6 +803,9 @@ class Server:
         self._debug = debug
         self._dev_server = dev_server
         self._roots: list = []
+        self._stop_requested = False
+        self._stop_event: asyncio.Event | None = None
+        self._ended_event: asyncio.Event | None = None
 
         self.ports_opened = self._ioloop.create_future()
 
@@ -816,26 +885,46 @@ class Server:
             sys.stderr.flush()
 
     def stop(self):
+        self._stop_requested = True
         if self._session is not None:
             self._session.stop()
+        if self._stop_event is not None:
+            try:
+                self._ioloop.call_soon_threadsafe(self._stop_event.set)
+            except RuntimeError:
+                self._stop_event.set()
 
     def start(self):
         create_task(self._run())
 
     async def wait_ended(self):
-        if self._session is not None:
+        if self._ended_event is not None:
+            await self._ended_event.wait()
+        elif self._session is not None:
             await self._session.wait_ended()
 
     async def _run(self):
-        client_path = conf.get('client_path')
-        i18n_path = conf.get('i18n_path') or os.path.join(conf.get('home'), 'i18n', 'json')
+        client_path = conf.get('client_path') or ''
+        i18n_path = conf.get('i18n_path') or os.path.join(conf.get('home') or '', 'i18n', 'json')
 
-        session_path = os.path.join(self._spool_path, self._session_id)
-        os.makedirs(session_path)
+        self._stop_event = asyncio.Event()
+        self._ended_event = asyncio.Event()
+        if self._stop_requested:
+            self._stop_event.set()
 
-        self._session = Session(self._spool_path, self._session_id)
-        self._session.set_update_request_handler(self._set_update_status)
-        await self._session.start()
+        start_runners = str(conf.get('engine_runner', '') or '').strip().lower() != 'noop'
+        self._orchestrator = SessionOrchestrator(
+            spool_root=self._spool_path,
+            storage_root=conf.get('storage_path'),
+            update_request_handler=self._set_update_status,
+            start_runners=start_runners,
+        )
+        if self._stdin_slave:
+            ws = await self._orchestrator.get_or_create_workspace('default')
+            self._session = ws.session
+
+        authenticator = TokenAuthenticator()
+        auth_mw = make_auth_middleware(authenticator, self._orchestrator.verify_instance_access)
 
         assets_path = os.path.join(client_path, 'assets')
         cache_headers: dict = (
@@ -880,23 +969,24 @@ class Server:
         else:
             raise ValueError('cannot determine separation mode for hosts/ports')
 
-        handlers = _Handlers(self._session, client_path, assets_path, i18n_path,
+        handlers = _Handlers(self._orchestrator, client_path, assets_path, i18n_path,
                              self._dev_server, cache_headers, self)
 
-        main_app = web.Application(client_max_size=CLIENT_MAX_SIZE)
+        main_app = web.Application(client_max_size=CLIENT_MAX_SIZE, middlewares=[auth_mw])
         handlers.add_main_routes(main_app.router)
 
         try:
             from .extras import get_extra_handlers
-            for h_path, handler in get_extra_handlers(self._session):
+            for h_path, handler in get_extra_handlers(self._session or self._orchestrator):
                 main_app.router.add_route('*', h_path, handler)
         except ImportError:
             pass
 
-        analysisui_app = web.Application(client_max_size=CLIENT_MAX_SIZE)
+        sub_middlewares = [] if separate_by == 'path' else [auth_mw]
+        analysisui_app = web.Application(client_max_size=CLIENT_MAX_SIZE, middlewares=sub_middlewares)
         handlers.add_analysisui_routes(analysisui_app.router)
 
-        resultsview_app = web.Application(client_max_size=CLIENT_MAX_SIZE)
+        resultsview_app = web.Application(client_max_size=CLIENT_MAX_SIZE, middlewares=sub_middlewares)
         handlers.add_resultsview_routes(resultsview_app.router)
 
         runners: list[web.AppRunner] = []
@@ -913,15 +1003,23 @@ class Server:
             port_c = int(runners[2].addresses[0][1])
 
         elif separate_by == 'path':
-            root_app = web.Application(client_max_size=CLIENT_MAX_SIZE)
-            root_app.add_subapp(path_a + '/', main_app)
-            root_app.add_subapp(path_b + '/', analysisui_app)
-            root_app.add_subapp(path_c + '/', resultsview_app)
+            if path_a == '':
+                main_app.add_subapp(path_b, analysisui_app)
+                main_app.add_subapp(path_c, resultsview_app)
+                root_app = main_app
+            else:
+                root_app = web.Application(client_max_size=CLIENT_MAX_SIZE, middlewares=[auth_mw])
+                root_app.add_subapp(path_a, main_app)
+                root_app.add_subapp(path_b, analysisui_app)
+                root_app.add_subapp(path_c, resultsview_app)
             runner = web.AppRunner(root_app)
             await runner.setup()
             runners.append(runner)
-            await web.TCPSite(runner, self._host, port_a).start()
-            port_a = port_b = port_c = int(runner.addresses[0][1])
+            raw_listen = conf.get('listen_port', None)
+            listen_port = int(raw_listen) if raw_listen not in (None, '') else port_a
+            await web.TCPSite(runner, self._host, listen_port).start()
+            if port_a == 0 or listen_port == 0:
+                port_a = port_b = port_c = int(runner.addresses[0][1])
 
         else:  # separate_by == 'host'
             dispatch_app = web.Application(client_max_size=CLIENT_MAX_SIZE, middlewares=[
@@ -934,8 +1032,11 @@ class Server:
             runner = web.AppRunner(dispatch_app)
             await runner.setup()
             runners.append(runner)
-            await web.TCPSite(runner, self._host, port_a).start()
-            port_a = port_b = port_c = int(runner.addresses[0][1])
+            raw_listen = conf.get('listen_port', None)
+            listen_port = int(raw_listen) if raw_listen not in (None, '') else port_a
+            await web.TCPSite(runner, self._host, listen_port).start()
+            if port_a == 0 or listen_port == 0:
+                port_a = port_b = port_c = int(runner.addresses[0][1])
 
         roots = self._roots
         if host_a is not None:
@@ -959,6 +1060,8 @@ class Server:
                     hosts = f'{host_a} {host_b} {host_c}'
                     roots[:] = (host_a, host_b, host_c)
 
+            public_scheme = str(conf.get('public_scheme', '') or '').strip().lower()
+            ws_schemes = 'wss:' if public_scheme == 'https' else 'ws: wss:'
             cache_headers['Content-Security-Policy'] = (
                 f"default-src 'self';"
                 f" font-src 'self' data:;"
@@ -966,11 +1069,11 @@ class Server:
                 f" script-src 'self' 'unsafe-eval' 'unsafe-inline';"
                 f" style-src 'self' 'unsafe-inline';"
                 f" frame-src 'self' {hosts} https://www.jamovi.org;"
-                f" connect-src 'self' data:;"
+                f" connect-src 'self' {ws_schemes} data:;"
             )
 
             log.info('listening across origin(s): %s', hosts)
-            if access_key_generated:
+            if access_key_generated and authenticator.mode == 'access_key':
                 log.info('jamovi accessible from: %s/?access_key=%s', roots[0], access_key)
 
         self.ports_opened.set_result((port_a, port_b, port_c, access_key))
@@ -985,13 +1088,18 @@ class Server:
                 os.remove(entry.path)
 
         try:
-            await self._session.wait_ended()
+            await self._stop_event.wait()
         finally:
+            if self._orchestrator is not None:
+                await self._orchestrator.shutdown()
             for runner in runners:
                 await runner.cleanup()
             try:
                 os.remove(self._port_file)
             except OSError:
                 pass
-            rmtree(session_path, ignore_errors=True)
+            if self._ended_event is not None:
+                self._ended_event.set()
+            if hasattr(self, '_spool') and self._spool is not None:
+                self._spool.cleanup()
 

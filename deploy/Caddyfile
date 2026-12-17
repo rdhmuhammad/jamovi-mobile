@@ -1,0 +1,36 @@
+# Jamovi Mobile (Track 1) — Caddy HTTPS / WSS Reverse Proxy (JM-101)
+# Terminates TLS 1.2/1.3 for REST + binary Protobuf WebSockets (/{instance_id}/coms)
+# and forwards path-separated origins (/ , /analyses , /results) to jamovi.server.
+
+{$JAMOVI_PUBLIC_HOST:localhost} {
+	tls {$JAMOVI_TLS_MODE:internal}
+
+	request_body {
+		max_size 100MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Stream NDJSON progress responses immediately for /open and /{id}/save
+	@streaming {
+		path /open /*/open /*/save
+	}
+	reverse_proxy @streaming {$JAMOVI_UPSTREAM:jamovi:7860} {
+		flush_interval -1
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto {http.request.scheme}
+		header_up X-Forwarded-Host {http.request.hostport}
+	}
+
+	# Default reverse proxy (handles REST, /version, /analyses/*, /results/*, and WSS /{id}/coms)
+	reverse_proxy {$JAMOVI_UPSTREAM:jamovi:7860} {
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto {http.request.scheme}
+		header_up X-Forwarded-Host {http.request.hostport}
+	}
+}

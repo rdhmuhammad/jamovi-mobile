@@ -2,6 +2,7 @@
 # Copyright (C) 2016 Jonathon Love
 #
 
+from .auth import PRINCIPAL_KEY
 from .session import NoSuchInstanceException
 
 import aiohttp
@@ -60,18 +61,23 @@ class ClientConnection:
             self._transactions[message.id] = request
 
             if isinstance(request, InstanceRequest):
-                if message.instanceId == '':
-                    instance = self._session.create()
-                elif message.instanceId not in self._session:
+                if self._instance_id and message.instanceId not in ('', self._instance_id):
+                    raise NoSuchInstanceException()
+                target_id = message.instanceId or self._instance_id or ''
+                if target_id == '':
+                    instance = await self._session.create()
+                elif target_id not in self._session:
                     raise NoSuchInstanceException()
                 else:
-                    instance = self._session[message.instanceId]
+                    instance = self._session[target_id]
                 instance.set_coms(self)
                 self._instance_id = instance.id
                 response = InstanceResponse()
                 response.instanceId = instance.id
                 self.send(response, instance.id, request)
             else:
+                if self._instance_id and message.instanceId != self._instance_id:
+                    raise NoSuchInstanceException()
                 instance = self._session[message.instanceId]
                 instance.set_coms(self)
                 await instance.on_request(request)
@@ -171,15 +177,21 @@ class ClientConnection:
 async def client_connection_handler(request: web.Request, session) -> web.WebSocketResponse:
     instance_id = request.match_info['instance_id']
 
-    key_required = conf.get('access_key', '')
-    if key_required:
-        key_provided = request.cookies.get('access_key')
-        if key_provided != key_required:
-            raise web.HTTPUnauthorized()
+    if PRINCIPAL_KEY not in request:
+        key_required = conf.get('access_key', '')
+        if key_required:
+            key_provided = request.cookies.get('access_key')
+            if key_provided != key_required:
+                raise web.HTTPUnauthorized()
+
+    if instance_id not in session:
+        raise web.HTTPNotFound()
 
     ping_interval = conf.get('timeout_no_websocket_ping_interval')
     heartbeat = float(ping_interval) if ping_interval else None
-    ws = web.WebSocketResponse(heartbeat=heartbeat)
+    offered_proto = request.headers.get('Sec-WebSocket-Protocol', '')
+    protocols = ('bearer',) if 'bearer' in [p.strip().lower() for p in offered_proto.split(',')] else ()
+    ws = web.WebSocketResponse(heartbeat=heartbeat, protocols=protocols)
     await ws.prepare(request)
 
     sock = request.transport.get_extra_info('socket') if request.transport else None
@@ -190,6 +202,7 @@ async def client_connection_handler(request: web.Request, session) -> web.WebSoc
     ClientConnection.number_of_connections += 1
 
     conn = ClientConnection(ws, session, instance_id)
+    session[instance_id].set_coms(conn)
 
     try:
         async for msg in ws:

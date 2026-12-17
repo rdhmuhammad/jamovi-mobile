@@ -1,0 +1,282 @@
+
+FROM ubuntu:resolute AS base
+RUN apt-get update && apt-get upgrade -y
+
+FROM jamovi/jamovi-deps:28.1 AS r-base
+
+RUN apt-get update && apt-get upgrade -y
+
+ENV R_VERSION 4.6.0
+
+
+##### NODE #####
+
+# this stage only downloads and unpacks node, it never runs it, so build it
+# natively -- emulated tar chokes on the node tarball
+FROM --platform=$BUILDPLATFORM ubuntu:resolute AS node-bin
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    xz-utils
+
+ARG TARGETARCH
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        NODEARCH="arm64"; \
+    else \
+        NODEARCH="x64"; \
+    fi && \
+    curl -L -f -o node.tar.xz https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-${NODEARCH}.tar.xz && \
+    mkdir -p /node && \
+    tar -xf node.tar.xz -C /node --strip-components=1
+
+
+##### SERVER #####
+
+FROM r-base AS server
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential \
+    python3-dev \
+    python3 \
+    python3-pip \
+    python3-setuptools \
+    libprotobuf32t64 \
+    protobuf-compiler \
+    libboost-filesystem-dev \
+    libboost-system-dev \
+    libnanomsg-dev
+
+ARG JAMOVI_ROOT=.
+ARG MODS_ROOT=$JAMOVI_ROOT/docker/mods
+
+COPY $JAMOVI_ROOT/server/requirements.txt $MODS_ROOT/server/requirements.tx[t] /tmp/source/
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --trusted-host pypi.python.org -r /tmp/source/requirements.txt --break-system-packages --ignore-installed
+
+COPY $JAMOVI_ROOT/readstat /tmp/source/readstat
+WORKDIR /tmp/source/readstat
+RUN python3 setup.py install --install-lib=/usr/lib/jamovi/server --single-version-externally-managed --record=/dev/null
+
+WORKDIR /tmp/source/server
+
+COPY $JAMOVI_ROOT/server/setup.py           /tmp/source/server/
+COPY $JAMOVI_ROOT/server/jamovi/core        /tmp/source/server/jamovi/core
+COPY $JAMOVI_ROOT/server/jamovi/common      /tmp/source/server/jamovi/common
+COPY $JAMOVI_ROOT/server/jamovi/core.pyx    /tmp/source/server/jamovi/
+COPY $JAMOVI_ROOT/server/jamovi/__init__.py /tmp/source/server/jamovi/
+
+RUN SETUP_CORE_ONLY=1 python3 setup.py install --install-lib=/usr/lib/jamovi/server --single-version-externally-managed --record=/dev/null
+
+COPY $JAMOVI_ROOT/server/ $MODS_ROOT/server/ /tmp/source/server/
+RUN SETUP_SERVER_ONLY=1 python3 setup.py install --install-lib=/usr/lib/jamovi/server --single-version-externally-managed --record=/dev/null
+
+COPY $JAMOVI_ROOT/platform/env.conf /usr/lib/jamovi/bin/
+
+ARG TARGETARCH
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        RARCH="arm64"; \
+    else \
+        RARCH="x64"; \
+    fi && \
+    echo [ENV]>/usr/lib/jamovi/bin/env.conf && \
+    echo JAMOVI_HOME=/usr/lib/jamovi>>/usr/lib/jamovi/bin/env.conf && \
+    echo JAMOVI_MODULES_PATH=/usr/lib/jamovi/modules>>/usr/lib/jamovi/bin/env.conf && \
+    echo JAMOVI_CLIENT_PATH=/usr/lib/jamovi/client>>/usr/lib/jamovi/bin/env.conf && \
+    echo JAMOVI_VERSION_PATH=/usr/lib/jamovi/version>>/usr/lib/jamovi/bin/env.conf && \
+    echo JAMOVI_R_VERSION=$R_VERSION-$RARCH>>/usr/lib/jamovi/bin/env.conf
+
+# stage libnanomsg at a fixed path -- this stage knows its own multiarch dir,
+# so consumers don't need to resolve it themselves. both names are needed: the
+# soname for nanomsg's compiled cpy wrapper, the unversioned one for its ctypes
+# fallback
+# (a symlink here would be dereferenced by COPY anyway, so stage both outright)
+RUN mkdir -p /staging && \
+    cp /usr/lib/$(gcc -print-multiarch)/libnanomsg.so /staging/libnanomsg.so.5 && \
+    cp /staging/libnanomsg.so.5 /staging/libnanomsg.so
+
+
+####### CLIENT #######
+
+FROM r-base AS client
+
+COPY --from=node-bin /node /usr/local
+
+ARG JAMOVI_ROOT=.
+ARG MODS_ROOT=$JAMOVI_ROOT/docker/mods
+
+COPY $JAMOVI_ROOT/client/package.json $MODS_ROOT/client/package.jso[n] /tmp/source/client/
+WORKDIR /tmp/source/client
+
+RUN npm install
+RUN mkdir -p /usr/lib/jamovi/client
+
+COPY $JAMOVI_ROOT/client/                           /tmp/source/client/
+COPY   $MODS_ROOT/client/                           /tmp/source/client/
+COPY $JAMOVI_ROOT/server/jamovi/server/jamovi.proto /tmp/source/client/assets/coms.proto
+
+RUN node_modules/.bin/vite build --outDir /usr/lib/jamovi/client
+
+COPY $JAMOVI_ROOT/version /usr/lib/jamovi/client
+
+
+##### ENGINE #####
+
+FROM r-base AS engine
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential \
+    libprotobuf32t64 \
+    protobuf-compiler \
+    libboost-filesystem-dev \
+    libboost-system-dev \
+    libasio-dev \
+    libprotobuf-dev \
+    libnanomsg-dev
+
+ARG JAMOVI_ROOT=.
+
+COPY $JAMOVI_ROOT/engine                            /tmp/source/engine
+COPY $JAMOVI_ROOT/server/jamovi/common              /tmp/source/server/jamovi/common
+COPY $JAMOVI_ROOT/server/jamovi/server/jamovi.proto /tmp/source/server/jamovi/server/jamovi.proto
+
+WORKDIR /tmp/source/engine
+
+RUN bash configure --rhome=$R_HOME \
+    --base-module-path=$R_HOME/library \
+    --rpath=$R_HOME/library/RInside/lib \
+    --rpath=$R_HOME/lib \
+    CXXFLAGS=-DJAMOVI_ENGINE_SUPPORT_LOCAL_SOCKETS
+RUN make
+RUN DESTDIR=/usr/lib/jamovi make install
+
+
+##### JMVCORE #####
+
+FROM r-base AS jmvcore
+
+ARG JAMOVI_ROOT=.
+
+RUN mkdir -p /usr/lib/jamovi/modules/base/R
+
+COPY $JAMOVI_ROOT/jmvcore /tmp/source/jmvcore
+RUN R CMD INSTALL /tmp/source/jmvcore --library=/usr/lib/jamovi/modules/base/R
+
+ENV R_LIBS /usr/lib/jamovi/modules/base/R
+
+##### COMPILER #####
+
+FROM jmvcore AS compiler
+
+COPY --from=node-bin /node /usr/local
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    git
+
+RUN mkdir -p /usr/lib/jamovi
+RUN mkdir -p /usr/lib/jamovi/modules
+RUN mkdir -p /usr/lib/jamovi/client
+RUN mkdir -p /usr/lib/jamovi/bin
+
+ARG JAMOVI_ROOT=.
+
+COPY $JAMOVI_ROOT/version           /usr/lib/jamovi
+COPY $JAMOVI_ROOT/platform/env.conf /usr/lib/jamovi/bin
+COPY $JAMOVI_ROOT/platform/jamovi   /usr/lib/jamovi/bin
+RUN chmod u+x /usr/lib/jamovi/bin/jamovi
+
+COPY $JAMOVI_ROOT/jamovi-compiler /tmp/source/jamovi-compiler
+WORKDIR /tmp/source/jamovi-compiler
+RUN npm install && npm install -g
+
+
+##### JMV #####
+
+FROM compiler AS jmv
+
+ARG JAMOVI_ROOT=.
+
+COPY $JAMOVI_ROOT/jmv/ /tmp/source/jmv
+WORKDIR /tmp/source/jmv
+RUN jmc --install . --to /usr/lib/jamovi/modules --rhome $R_HOME --rlibs /usr/lib/jamovi/modules/base/R --patch-version --skip-deps
+
+COPY $JAMOVI_ROOT/plots/ /tmp/source/plots
+WORKDIR /tmp/source/plots
+RUN jmc --install . --to /usr/lib/jamovi/modules --rhome $R_HOME --rlibs /usr/lib/jamovi/modules/base/R --patch-version --skip-deps
+
+
+##### I18N #####
+
+FROM base AS i18n
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates
+
+COPY --from=node-bin /node /usr/local
+
+RUN mkdir -p /usr/lib/jamovi/i18n/json
+
+ARG JAMOVI_ROOT=.
+
+COPY $JAMOVI_ROOT/i18n /tmp/source/i18n
+WORKDIR /tmp/source/i18n
+RUN npm install
+RUN node /tmp/source/i18n/index.js --build src --dest /usr/lib/jamovi/i18n/json
+
+
+##### FINAL #####
+
+FROM r-base AS jamovi
+
+# nodejs comes in behind libnode anyway, but name it explicitly -- 'jmc --home
+# docker:' builds modules in a container off this image, and runs the compiler
+# with it
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    python3-minimal \
+    python3-pkg-resources \
+    python3-six \
+    libnanomsg5 \
+    libboost-filesystem1.90.0 \
+    libprotobuf32t64 \
+    protobuf-compiler \
+    libicu78 \
+    libgomp1 \
+    libgfortran5 \
+    libcurl4t64 \
+    libpng16-16t64 \
+    libjpeg9 \
+    libcairo2 \
+    libharfbuzz0b \
+    libfribidi0 \
+    libtiff6 \
+    libreadline8t64 \
+    nodejs
+
+COPY --from=jmv     /usr/lib/jamovi/ /usr/lib/jamovi/
+COPY --from=client  /usr/lib/jamovi/client/ /usr/lib/jamovi/client/
+COPY --from=i18n    /usr/lib/jamovi/i18n/json /usr/lib/jamovi/i18n/json
+COPY --from=engine  /usr/lib/jamovi/bin/jamovi-engine /usr/lib/jamovi/bin/jamovi-engine
+COPY --from=server  /usr/local/lib/python3.14/dist-packages /usr/local/lib/python3.14/dist-packages
+
+COPY --from=server  /staging/libnanomsg.so.5 /staging/libnanomsg.so /usr/lib/
+
+COPY --from=server  /usr/lib/jamovi/ /usr/lib/jamovi/
+
+ENV LD_LIBRARY_PATH $R_HOME/lib
+ENV JAMOVI_HOME /usr/lib/jamovi
+ENV PYTHONPATH /usr/lib/jamovi/server
+ENV R_LIBS $R_HOME/library
+ENV JAMOVI_SESSION_EXPIRES 0
+ENV JAMOVI_ALLOW_ARBITRARY_CODE false
+ENV JAMOVI_LISTEN_PORT 7860
+ENV JAMOVI_STORAGE_PATH /data/jamovi
+
+RUN id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 user && \
+    mkdir -p /home/user /data/jamovi && chown -R 1000:1000 /home/user /data/jamovi
+USER 1000
+ENV HOME /home/user
+
+VOLUME ["/data/jamovi"]
+EXPOSE 7860
+ENTRYPOINT ["/bin/sh", "-c"]
+CMD ["H=\"${SPACE_HOST:-127.0.0.1:7860}\"; export JAMOVI_HOST_A=\"$H\" JAMOVI_HOST_B=\"$H/analyses\" JAMOVI_HOST_C=\"$H/results\"; exec /usr/bin/python3 -m jamovi.server 7860 --if=*"]

@@ -13,6 +13,7 @@ openpyxl
 pyexcel-ezodf
 aiohttp
 cryptography
+PyJWT
 protobuf
 loguru
 truststore

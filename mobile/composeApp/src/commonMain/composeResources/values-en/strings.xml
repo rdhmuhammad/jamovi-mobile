@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_title">Jamovi Mobile</string>
+    <string name="gateway_track_subtitle">Dedicated HTTPS Server + KMP Client (Phase 1)</string>
+    <string name="wire_contract_ready">Square Wire Protobuf contract ready on %1$s</string>
+</resources>

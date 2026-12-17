@@ -33,13 +33,28 @@ class AppInfo:
     @property
     def version(self):
         if self._version is None:
-            try:
-                version_path = conf.get('version_path', False)
-                if not version_path:
-                    version_path = os.path.join(conf.get('home'), 'Resources', 'jamovi', 'version')
-                with open(version_path, 'r', encoding='utf-8') as version_file:
-                    self._version = version_file.readline().strip()
-            except Exception:
+            candidates = []
+            configured = conf.get('version_path', False)
+            if configured:
+                candidates.append(configured)
+            home = conf.get('home')
+            if home:
+                candidates.append(os.path.join(home, 'Resources', 'jamovi', 'version'))
+                candidates.append(os.path.join(home, 'version'))
+            repo_version = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), '..', '..', '..', 'version')
+            )
+            candidates.append(repo_version)
+            for candidate in candidates:
+                try:
+                    if os.path.isfile(candidate):
+                        with open(candidate, 'r', encoding='utf-8') as version_file:
+                            self._version = version_file.readline().strip()
+                            if self._version:
+                                break
+                except Exception:
+                    continue
+            if not self._version:
                 self._version = '0.0.0.0'
         return self._version
 

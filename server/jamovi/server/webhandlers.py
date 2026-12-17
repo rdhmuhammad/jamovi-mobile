@@ -107,6 +107,16 @@ def make_host_dispatch_middleware(apps_by_host: dict):
         if target is not None:
             match_info = await target.router.resolve(request)
             request._match_info = match_info
-            return await match_info.handler(request)
+            if hasattr(request, '_cache'):
+                request._cache.pop('match_info', None)
+            target_handler = match_info.handler
+            for mw in reversed(target.middlewares):
+                prev = target_handler
+
+                async def _wrapped(req, _mw=mw, _next=prev):
+                    return await _mw(req, _next)
+
+                target_handler = _wrapped
+            return await target_handler(request)
         return await handler(request)
     return dispatch

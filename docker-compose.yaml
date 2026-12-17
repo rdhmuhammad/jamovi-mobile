@@ -1,104 +1,66 @@
 services:
-  # posit publish rstudio/r-base for linux/amd64 only, so we build their
-  # (arch-agnostic) recipe ourselves to get a multi-arch base
-  r-base:
-    image: jamovi/r-base:4.6.0-resolute
+  jamovi:
     build:
       context: .
-      dockerfile: docker/r-base-Dockerfile
-    profiles:
-      - donotstart
-
-  jamovi-deps:
-    image: jamovi/jamovi-deps:28.1
-    build:
-      context: .
-      dockerfile: docker/deps-Dockerfile
-    profiles:
-      - donotstart
-
-  jamovi: &base
-    image: jamovi/jamovi:28.1
-    container_name: jamovi
-    profiles: [main]
-    build:
-      context: .
-      dockerfile: docker/jamovi-Dockerfile
-    ports:
-      - '41337:41337'
-      - '41338:41338'
-      - '41339:41339'
-    # --stdin-slave has the server read commands from stdin -- it's how jmc
-    # hands it a freshly built module (paired with stdin_open, below)
-    command: ["/usr/bin/python3 -u -m jamovi.server 41337 --if=* --stdin-slave"]
-    stdin_open: true
-    stop_grace_period: 0.1s
-    environment: &base_env
-
-        # block Rj - don't enable unless you understand the risks!
-        JAMOVI_ALLOW_ARBITRARY_CODE: 'false'
-
-        # for security, jamovi runs across 3 origins
-        #
-        # # separate by port
-        JAMOVI_HOST_A: '127.0.0.1:41337'
-        JAMOVI_HOST_B: '127.0.0.1:41338'
-        JAMOVI_HOST_C: '127.0.0.1:41339'
-
-        # separate by host (RECOMMENDED)
-        # JAMOVI_HOST_A: 'jamovi.127.0.0.1.nip.io:41337'
-        # JAMOVI_HOST_B: 'a.jamovi.127.0.0.1.nip.io:41337'
-        # JAMOVI_HOST_C: 'r.jamovi.127.0.0.1.nip.io:41337'
-
-        # separate by path (NOT RECOMMENDED! REDUCES SECURITY!)
-        # JAMOVI_HOST_A: 'jamovi.127.0.0.1.nip.io:41337'
-        # JAMOVI_HOST_B: 'jamovi.127.0.0.1.nip.io:41337/analyses'
-        # JAMOVI_HOST_C: 'jamovi.127.0.0.1.nip.io:41337/results'
-
-        # prevent unauthorized access
-        # JAMOVI_ACCESS_KEY: 'yourpasswordhere'
-        # then access jamovi with ?access_key=yourpasswordhere added to the url
-        # i.e. 127.0.0.1:41337/?access_key=yourpasswordhere
-        # or alternatively, remove the password requirement:
-        JAMOVI_ACCESS_KEY: ''
-
-    volumes:
-      - $HOME/Documents:/root/Documents
-
-  jamovi-dev:
-    <<: *base
-    container_name: jamovi-dev
-    profiles: [dev]
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "7860"
     environment:
-      <<: *base_env
-      JAMOVI_DEV_SERVER: "http://vite:5173"
+      SPACE_HOST: "${JAMOVI_PUBLIC_HOST:-localhost}"
+      JAMOVI_PUBLIC_SCHEME: "https"
+      JAMOVI_LISTEN_PORT: "7860"
+      JAMOVI_MODE: "${JAMOVI_MODE:-cloud}"
+      JAMOVI_AUTH_MODE: "${JAMOVI_AUTH_MODE:-jwt}"
+      JAMOVI_JWT_SECRET: "${JAMOVI_JWT_SECRET:?Set JAMOVI_JWT_SECRET in .env}"
+      JAMOVI_JWT_ISSUER: "${JAMOVI_JWT_ISSUER:-jamovi-mobile}"
+      JAMOVI_JWT_AUDIENCE: "${JAMOVI_JWT_AUDIENCE:-jamovi-client}"
+      JAMOVI_SERVER_PROFILE: "${JAMOVI_SERVER_PROFILE:-single_user}"
+      JAMOVI_SCHEDULER_INIT_SLOTS: "${JAMOVI_SCHEDULER_INIT_SLOTS:-1}"
+      JAMOVI_SCHEDULER_RUN_SLOTS: "${JAMOVI_SCHEDULER_RUN_SLOTS:-1}"
+      JAMOVI_MAX_SESSIONS: "${JAMOVI_MAX_SESSIONS:-4}"
+      JAMOVI_STORAGE_PATH: "/data/jamovi"
+      JAMOVI_PDF_BACKEND: "${JAMOVI_PDF_BACKEND:-auto}"
+      JAMOVI_MEMORY_LIMIT_ENGINE: "${JAMOVI_MEMORY_LIMIT_ENGINE:-1024}"
+      JAMOVI_LIMIT_ANALYSES_DURATION: "${JAMOVI_LIMIT_ANALYSES_DURATION:-120}"
+      JAMOVI_TIMEOUT_IDLE: "${JAMOVI_TIMEOUT_IDLE:-1800}"
+      JAMOVI_TIMEOUT_NO_CONNECTION: "${JAMOVI_TIMEOUT_NO_CONNECTION:-60}"
+      JAMOVI_TIMEOUT_NO_CONNECTION_UNCLEAN_DISCONNECT: "${JAMOVI_TIMEOUT_NO_CONNECTION_UNCLEAN_DISCONNECT:-900}"
+      JAMOVI_TIME_LIMIT: "${JAMOVI_TIME_LIMIT:-0}"
+    volumes:
+      - jamovi_storage:/data/jamovi
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/bin/python3",
+          "-c",
+          "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:7860/version', timeout=3); assert r.status == 200",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
-  test:
-    <<: *base
-    container_name: jamovi-tests
-    profiles: [tests]
-    command: ["/usr/bin/python3 -u -m pytest /usr/lib/jamovi/server/jamovi/tests"]
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    depends_on:
+      jamovi:
+        condition: service_healthy
+    ports:
+      - "${JAMOVI_HTTP_PORT:-80}:80"
+      - "${JAMOVI_HTTPS_PORT:-443}:443"
+    environment:
+      JAMOVI_PUBLIC_HOST: "${JAMOVI_PUBLIC_HOST:-localhost}"
+      JAMOVI_TLS_MODE: "${JAMOVI_TLS_MODE:-internal}"
+      JAMOVI_UPSTREAM: "jamovi:7860"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
-  vite:
-      image: jonathonlove/vite:latest
-      container_name: vite
-      profiles: [dev]
-      privileged: true
-      command: [ 'mkdir -p /source/merged && unionfs-fuse -o cow /source/server:/source/client=RW /source/merged && cd /source/merged && echo installing npm deps && npm install && echo starting vite server && vite --host' ]
-      volumes:
-        - './client/main:/source/client/main'
-        - './client/resultsview:/source/client/resultsview'
-        - './client/analysisui:/source/client/analysisui'
-        - './client/lib:/source/client/lib'
-        - './client/assets:/source/client/assets'
-        - './client/common:/source/client/common'
-        - './client/index.html:/source/client/index.html'
-        - './client/resultsview.html:/source/client/resultsview.html'
-        - './client/analysisui.html:/source/client/analysisui.html'
-        - './client/tsconfig.json:/source/client/tsconfig.json'
-        - './client/vite.config.mts:/source/client/vite.config.mts'
-        - './client/package.json:/source/client/package.json'
-        - './server/jamovi/server/jamovi.proto:/source/server/assets/coms.proto'
-      ports:
-        - '5173:5173'
-        - '24678:24678'
+volumes:
+  jamovi_storage:
+  caddy_data:
+  caddy_config:

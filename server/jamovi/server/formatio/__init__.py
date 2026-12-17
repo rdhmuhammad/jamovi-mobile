@@ -35,7 +35,13 @@ else:
 plugins = list(sorted(plugins))
 
 for plugin in plugins:
-    module = importlib.import_module(plugin, 'jamovi.server.formatio')
+    try:
+        module = importlib.import_module(plugin, 'jamovi.server.formatio')
+    except ModuleNotFoundError as exc:
+        # Optional compiled Cython extensions (readstat, librdata) may be absent outside Linux/Docker
+        if exc.name in ('jamovi.librdata', 'jamovi.readstat'):
+            continue
+        raise
     if hasattr(module, 'get_readers'):
         module_readers = module.get_readers()
         module_readers = map(lambda x: (x[0], x), module_readers)

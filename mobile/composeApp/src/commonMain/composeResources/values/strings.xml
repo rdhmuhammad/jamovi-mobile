@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_title">Jamovi Mobile</string>
+    <string name="gateway_track_subtitle">Klien KMP + Server HTTPS Terdedikasi (Tahap 1)</string>
+    <string name="wire_contract_ready">Kontrak Protobuf Square Wire siap untuk %1$s</string>
+</resources>

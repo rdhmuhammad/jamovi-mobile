@@ -42,6 +42,38 @@ class NoSuchInstanceException(Exception):
     pass
 
 
+def resolve_scheduler_slots(config=conf) -> tuple[int, int]:
+    """Resolve ``(n_init_slots, n_run_slots)`` from server profile and env flags.
+
+    Profiles:
+      - ``default``: ``(1, 3)`` -> 4 ``jamovi-engine`` subprocesses
+      - ``single_user`` / ``small_vm``: ``(1, 1)`` -> 2 ``jamovi-engine`` subprocesses
+      - ``minimal`` / ``nano``: ``(0, 1)`` -> 1 ``jamovi-engine`` subprocess
+    Explicit ``JAMOVI_SCHEDULER_INIT_SLOTS`` and ``JAMOVI_SCHEDULER_RUN_SLOTS``
+    override the profile defaults.
+    """
+    profile = str(config.get('server_profile', 'default') or 'default').strip().lower()
+    if profile in ('single_user', 'small_vm', '1user'):
+        default_init, default_run = 1, 1
+    elif profile in ('minimal', 'nano', 'single_engine'):
+        default_init, default_run = 0, 1
+    else:
+        default_init, default_run = 1, 3
+
+    raw_init = config.get('scheduler_init_slots', None)
+    raw_run = config.get('scheduler_run_slots', None)
+
+    init_slots = int(raw_init) if raw_init not in (None, '') else default_init
+    run_slots = int(raw_run) if raw_run not in (None, '') else default_run
+
+    if init_slots < 0 or run_slots < 1:
+        raise ValueError(
+            f'Invalid scheduler slots ({init_slots}, {run_slots}): '
+            'init_slots must be >= 0 and run_slots must be >= 1'
+        )
+    return init_slots, run_slots
+
+
 class SessionEvent:
 
     class Type(Enum):
@@ -67,25 +99,43 @@ class Session(dict):
     _settings: Settings
     _modules: Modules
 
-    def __init__(self, data_path: str, id: str):
+    def __init__(
+        self,
+        data_path: str,
+        id: str,
+        *,
+        settings_path: str | None = None,
+        workspace_path: str | None = None,
+        upload_path: str | None = None,
+    ):
         self._path = data_path
         self._id = id
         self._session_path = os.path.join(data_path, id)
         self._session_temp = os.path.join(self._session_path, 'temp')
+        self._workspace_path = os.path.realpath(workspace_path) if workspace_path else None
+        self._upload_path = os.path.realpath(upload_path) if upload_path else None
         self._analyses = SessionAnalyses(self)
         self._analysis_listeners = [ ]
         self._session_listeners = [ ]
         self._running = False
+        self._runner_started = False
+        self._run_loop_task = None
         self._ended = Event()
 
         os.makedirs(self._session_temp, exist_ok=True)
+        os.makedirs(os.path.join(self._session_temp, 'external'), exist_ok=True)
+        if self._workspace_path:
+            os.makedirs(self._workspace_path, exist_ok=True)
+        if self._upload_path:
+            os.makedirs(self._upload_path, exist_ok=True)
 
         language = ''
 
         backend_mode = conf.get('backend', 'file')
         if backend_mode == 'file':
-            settings_path = os.path.join(Dirs.app_data_dir(), 'settings.json')
-            self._backend = FileSystemBackend(settings_path=settings_path)
+            resolved_settings_path = settings_path or os.path.join(Dirs.app_data_dir(), 'settings.json')
+            os.makedirs(os.path.dirname(os.path.abspath(resolved_settings_path)), exist_ok=True)
+            self._backend = FileSystemBackend(settings_path=resolved_settings_path)
         elif backend_mode == 'http':
             backend_url = conf.get('backend_url')
             self._backend = HTTPBackend(backend_url=backend_url)
@@ -106,7 +156,9 @@ class Session(dict):
         if language != '':
             i18n.set_language(language)
 
-        self._scheduler = Scheduler(1, 3, self._analyses, self._modules)
+        init_slots, run_slots = resolve_scheduler_slots(conf)
+        self._scheduler_slots = (init_slots, run_slots)
+        self._scheduler = Scheduler(init_slots, run_slots, self._analyses, self._modules)
 
         task_queue_url = conf.get('task_queue_url')
         if task_queue_url is not None:
@@ -117,11 +169,18 @@ class Session(dict):
 
         self._runner.add_engine_listener(self._on_engine_event)
 
-    async def start(self):
-        await self._modules.read()
-        await self._runner.start()
+    async def start(self, *, start_runner: bool = True):
+        try:
+            await self._modules.read()
+        except FileNotFoundError:
+            log.debug('%s: modules directory unavailable; skipping module scan', self._id)
+        engine_mode = str(conf.get('engine_runner', '') or '').strip().lower()
+        if start_runner and engine_mode != 'noop':
+            await self._runner.start()
+            self._runner_started = True
         t = create_task(self._run_loop())
-        t.add_done_callback(lambda t: t.result())
+        self._run_loop_task = t
+        t.add_done_callback(lambda t: None if t.cancelled() else t.exception())
 
     def __getitem__(self, id):
         try:
@@ -240,6 +299,28 @@ class Session(dict):
     def session_temp(self) -> str:
         return self._session_temp
 
+    @property
+    def workspace_path(self) -> str | None:
+        return self._workspace_path
+
+    @property
+    def upload_path(self) -> str | None:
+        return self._upload_path
+
+    @property
+    def scheduler_slots(self) -> tuple[int, int]:
+        return self._scheduler_slots
+
+    @property
+    def engine_count(self) -> int:
+        if isinstance(self._runner, EngineManager):
+            return len(self._runner._engines)
+        return self._scheduler.queue.qsize
+
+    @property
+    def is_ended(self) -> bool:
+        return self._ended.is_set()
+
     def set_update_status(self, status):
 
         main_settings = self._settings.group('main')
@@ -254,9 +335,32 @@ class Session(dict):
         self.request_update = request_fun
 
     def stop(self):
-        # at present, this is only called when there are zero instances
-        # which is why this doesn't bother cleaning anything up
         self._running = False
+        if self._run_loop_task is None:
+            self._ended.set()
+
+    async def shutdown(self):
+        for inst_id, instance in list(self.items()):
+            try:
+                instance.close()
+            except Exception as e:
+                log.exception(e)
+            self.pop(inst_id, None)
+        self.stop()
+        if self._runner_started and isinstance(self._runner, EngineManager):
+            try:
+                await self._runner.stop()
+            except Exception as e:
+                log.exception(e)
+            self._runner_started = False
+        if isinstance(self._runner, EngineManager):
+            run_task = getattr(self._runner, '_run_loop_task', None)
+            if run_task is not None and not run_task.done():
+                run_task.cancel()
+        if self._run_loop_task is not None:
+            await self.wait_ended()
+        else:
+            self._ended.set()
 
     async def _run_loop(self):
 
@@ -536,6 +640,8 @@ class Session(dict):
                         self._notify(notif)
                         last_time_limit_warning += 30
         finally:
+            if not get_notif_task.done():
+                get_notif_task.cancel()
             log.debug('%s: run loop ended', self._id)
             if self._settings is not None:
                 try:
