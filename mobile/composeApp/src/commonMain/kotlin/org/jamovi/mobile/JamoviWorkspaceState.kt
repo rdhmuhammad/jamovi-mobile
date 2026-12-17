@@ -15,6 +15,8 @@ import org.jamovi.mobile.shared.coms.ConnectionState
 import org.jamovi.mobile.shared.coms.JamoviComsClient
 import org.jamovi.mobile.shared.coms.JamoviSessionManager
 import org.jamovi.mobile.shared.coms.KtorComsWebSocketConnector
+import org.jamovi.mobile.shared.datagrid.DataGridSnapshotState
+import org.jamovi.mobile.shared.datagrid.DataSetGridStore
 import org.jamovi.mobile.shared.files.CachedSessionMetadata
 import org.jamovi.mobile.shared.files.DocumentCoordinator
 import org.jamovi.mobile.shared.files.ExportedOmvDocument
@@ -34,6 +36,7 @@ data class WorkspaceUiState(
     val busyMessage: String? = null,
     val lastActionStatus: String? = null,
     val pendingExport: ExportedOmvDocument? = null,
+    val gridState: DataGridSnapshotState = DataGridSnapshotState(),
 )
 
 class JamoviWorkspaceController(
@@ -56,7 +59,12 @@ class JamoviWorkspaceController(
     private var comsClient: JamoviComsClient? = null
     private var sessionManager: JamoviSessionManager? = null
     private var documentCoordinator: DocumentCoordinator? = null
+    private var gridStore: DataSetGridStore? = null
     private var connectionObserverJob: Job? = null
+    private var gridObserverJob: Job? = null
+
+    val activeGridStore: DataSetGridStore?
+        get() = gridStore
 
     init {
         rebuildStack(initialServerUrl, initialToken)
@@ -76,6 +84,8 @@ class JamoviWorkspaceController(
 
     private fun rebuildStack(serverUrl: String, bearerToken: String) {
         connectionObserverJob?.cancel()
+        gridObserverJob?.cancel()
+        gridStore?.close()
         sessionManager?.close()
         comsClient?.close()
         httpClient?.close()
@@ -88,11 +98,19 @@ class JamoviWorkspaceController(
         val coms = JamoviComsClient(KtorComsWebSocketConnector(http.httpClient, config))
         val mgr = JamoviSessionManager(http, coms, cacheStore)
         val docs = DocumentCoordinator(http, mgr, cacheStore)
+        val store = DataSetGridStore(coms)
 
         httpClient = http
         comsClient = coms
         sessionManager = mgr
         documentCoordinator = docs
+        gridStore = store
+
+        gridObserverJob = scope.launch {
+            store.state.collect { snapshot ->
+                _uiState.update { it.copy(gridState = snapshot) }
+            }
+        }
 
         connectionObserverJob = scope.launch {
             mgr.connectionState.collect { connState ->
@@ -103,16 +121,34 @@ class JamoviWorkspaceController(
                         activeInstanceId = inst,
                     )
                 }
+                if (connState is ConnectionState.Connected) {
+                    val activeStore = gridStore
+                    if (activeStore != null && activeStore.state.value.instanceId != connState.instanceId) {
+                        runCatching {
+                            activeStore.loadInitial(
+                                instanceId = connState.instanceId,
+                                title = _uiState.value.activeTitle,
+                                info = connState.info,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     fun importPickedDocument(document: PickedDocument) {
         val docs = documentCoordinator ?: return
+        val store = gridStore
         scope.launch {
             _uiState.update { it.copy(busyMessage = "Opening ${document.fileName}...", lastActionStatus = null) }
             try {
                 val imported = docs.importDocument(document)
+                store?.loadInitial(
+                    instanceId = imported.instanceId,
+                    title = imported.title,
+                    info = imported.info,
+                )
                 val cached = runCatching { cacheStore.loadLatestMetadata() }.getOrNull()
                 _uiState.update {
                     it.copy(
@@ -229,6 +265,8 @@ class JamoviWorkspaceController(
 
     override fun close() {
         connectionObserverJob?.cancel()
+        gridObserverJob?.cancel()
+        gridStore?.close()
         sessionManager?.close()
         comsClient?.close()
         httpClient?.close()

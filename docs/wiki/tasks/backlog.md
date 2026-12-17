@@ -16,13 +16,13 @@
 ---
 
 ## In Progress (WIP)
-*(None — ready to pull `JM-301` and `JM-401`)*
+*(None)*
 
 ## In Review / QA
 *(None)*
 
-## Up Next (Phase 3 & Phase 4 Unblocked Queue)
-- [ ] **JM-301** (`P0`, `Mobile (UI)`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) — *Deps: `JM-202` (`Done`)* — [[tasks/phases/phase-3-kmp-datagrid-editor]]
+## Up Next (Phase 3 & 4 Unblocked Queue)
+- [ ] **JM-303** (`P1`, `Mobile (UI)`): Variable & Measure-Type Editor UI — *Deps: `JM-301` (`Done`)* — [[tasks/phases/phase-3-kmp-datagrid-editor]]
 - [ ] **JM-401** (`P0`, `Mobile (Tooling)`): Gradle YAML-to-Kotlin Codegen (`*.a.yaml` + `*.u.yaml` + `i18n`) — *Deps: `JM-105` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
 - [ ] **JM-403** (`P0`, `Mobile (UI)`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax) — *Deps: `JM-202` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
 
@@ -42,8 +42,8 @@
 - [x] **JM-204** (`P1`, deps: `JM-201`): Android SAF File Picker, Export & Local `.omv` / Response Cache — `Done`
 
 ### Phase 3 — Compose Tablet Data Grid & Variable Editor (`2027-01-11` -> `2027-02-15`)
-- [ ] **JM-301** (`P0`, deps: `JM-202`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing)
-- [ ] **JM-302** (`P0`, deps: `JM-301`): Touch & S-Pen Cell Editing, Selection & Undo/Redo
+- [x] **JM-301** (`P0`, deps: `JM-202`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) — `Done`
+- [x] **JM-302** (`P0`, deps: `JM-301`): Touch & S-Pen Cell Editing, Selection & Undo/Redo — `Done`
 - [ ] **JM-303** (`P1`, deps: `JM-301`): Variable & Measure-Type Editor UI
 - [ ] **JM-304** (`P2`, deps: `JM-303`): Computed, Recoded & Filter Variable Editors
 
@@ -73,6 +73,8 @@
 - [x] **JM-202** (`P0`): Ktor Binary WebSocket Client & `ComsMessage` Correlation (`2026-12-17` — `JamoviComsClientTest` [82 concurrent burst frames], live `wss://` `InstanceRequest`/`InfoRequest`/`DataSetRR` and concurrent `jmv::descriptives` analyses `100` & `102`)
 - [x] **JM-203** (`P1`): Mobile Reconnect, Backoff & Session-Expiry Recovery (`2026-12-17` — `JamoviSessionManagerTest`, Android `LifecycleEventObserver`/`ConnectivityManager`, live WSS drop recovery + `NoSuchInstanceException` `.omv` cache rehydration)
 - [x] **JM-204** (`P1`): Android SAF File Picker, Export & Local `.omv` / Response Cache (`2026-12-17` — Okio `FileBackedSessionCacheStore`, `DocumentCoordinator`, `AndroidSafDocumentBridge`, `MainActivity` SAF launchers, live `.sav`/`.csv` -> `/{id}/dl/` `.omv` export round-trip, `:composeApp:assembleDebug`)
+- [x] **JM-301** (`P0`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) (`2026-12-17` — `DataSetGridModels.kt`, `DataSetGridStore.kt` [`64x16` LRU max 48 tiles, column-major decoding, SPSS level labels, `rowNums`/`rowIndices`/`rowCountExFiltered`], `JamoviDataGrid.kt`; verified `21/21` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `len > 20` `60 -> 28` filter, `19/19` `:shared:testDebugUnitTest`, `13M` APK)
+- [x] **JM-302** (`P0`): Touch & S-Pen Cell Editing, Selection & Undo/Redo (`2026-12-17` — `GridSelectionRange`, row/col header selection, long-press / Range chip, `parseCellValueForColumn`, inline editor & factor level chips, TSV clipboard Copy/Paste [`incCBData`], `clearRange`, keyboard shortcuts, server-synced `UNDO`/`REDO` `changesCount`/`changesPosition` parity; verified `23/23` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `medium -> high` / paste / clear / 4x `UNDO` / `REDO`, `21/21` `:shared:testDebugUnitTest`, `13M` APK)
 
 ---
 

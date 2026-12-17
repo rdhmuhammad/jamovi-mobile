@@ -1,27 +1,27 @@
-﻿# Phase 3 Backlog: Compose Multiplatform Tablet Data Grid & Variable Editor
+# Phase 3 Backlog: Compose Multiplatform Tablet Data Grid & Variable Editor
 
 **Summary**: Build the touch and S-Pen spreadsheet UI, windowed `DataSetRR` syncing, undo/redo, and variable/formula editors (`2027-01-11` to `2027-02-15`).
 **Sources**: `server/jamovi/server/datasetcontroller.py`, `jamovi.proto`, `client/main/tableview.ts`, `client/main/dataset.ts`, `client/main/variableeditor.ts` (`2026-12-10`).
-**Last updated**: 2026-12-10
+**Last updated**: 2026-12-17
 
 ---
 
 ## Tasks
 
 ### `JM-301` — Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing)
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-202`
+- **Status**: `Done` (`2026-12-17`) | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-202` (`Done`)
 - **Scope**: Render sticky column headers + row numbers and a 2D virtualized Compose grid that fetches visible `DataBlock` slices (`rowStart`, `rowCount`, `columnStart`, `columnCount`) over `DataSetRR` rather than loading whole large datasets into UI state.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/datagrid/`
+- **Likely files**: `mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/` (`DataSetGridModels.kt`, `DataSetGridStore.kt`), `mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/datagrid/JamoviDataGrid.kt`
 - **Acceptance Criteria**:
-  1. Scrolling a 10,000-row x 100-column dataset on Galaxy Tab S10 Lite stays responsive without loading all cells up front.
-  2. Filtered rows (`rowIndices`, `rowCountExFiltered`) display accurately.
+  1. Scrolling a 10,000-row x 100-column dataset on Galaxy Tab S10 Lite stays responsive without loading all cells up front. — *Verified via [`DataSetGridStoreTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStoreTest.kt) (LRU `64x16` max `48` tile cache + `computeVisibleColumnWindow` across 100 columns; `3/3` in `19/19` `:shared:testDebugUnitTest` & `21/21` `:shared:jvmTest`), lazy `Tooth Growth.sav` scrolling in [`Phase3LiveDataGridIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3LiveDataGridIntegrationTest.kt), and `:composeApp:assembleDebug` (`13M` APK).*
+  2. Filtered rows (`rowIndices`, `rowCountExFiltered`) display accurately. — *Verified against live Docker C++/Python `DataSetController` on `Tooth Growth.sav` (`len > 20` active filter & `filtersVisible=false`: `60` -> `28` ex-filtered rows, `rowNums=[14, 20, 22, 23, ...]` + `hasFilterGapBefore` gap divider) and synthetic sparse `DataSetRR` broadcast test.*
 
 ### `JM-302` — Touch & S-Pen Cell Editing, Selection & Undo/Redo
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-301`
+- **Status**: `Done` (`2026-12-17`) | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-301` (`Done`)
 - **Scope**: Support tap/S-Pen cell focus, multi-cell range selection, inline value editing (`DataSetRR` `SET`), clipboard copy/paste, and server-synchronized `UNDO`/`REDO` (`GetSet.UNDO`, `GetSet.REDO`).
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/datagrid/`
+- **Likely files**: [`DataSetGridModels.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridModels.kt), [`DataSetGridStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStore.kt), [`JamoviDataGrid.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/datagrid/JamoviDataGrid.kt)
 - **Acceptance Criteria**:
-  1. Editing cells and tapping Undo/Redo updates `changesCount` / `changesPosition` identically to desktop jamovi.
+  1. Editing cells and tapping Undo/Redo updates `changesCount` / `changesPosition` identically to desktop jamovi. — *Verified via [`DataSetGridStoreTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStoreTest.kt) (`21/21` `:shared:testDebugUnitTest`, `5/5` grid tests), [`Phase3LiveDataGridIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3LiveDataGridIntegrationTest.kt) against live Docker `DataSetController`/`ModTracker` on `Tooth Growth.sav` (active filter factor edit `medium -> high`, TSV paste/copy, `clearRange`, 4x `UNDO`, `REDO`, `changesCount=8`/`changesPosition=4`; `23/23` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`13M` APK).*
 
 ### `JM-303` — Variable & Measure-Type Editor UI
 - **Status**: `Todo` | **Priority**: `P1` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-301`

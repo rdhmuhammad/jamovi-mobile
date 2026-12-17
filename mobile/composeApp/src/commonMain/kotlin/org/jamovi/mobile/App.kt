@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
@@ -29,13 +27,15 @@ import jamovi_mobile.composeapp.generated.resources.app_title
 import jamovi_mobile.composeapp.generated.resources.gateway_track_subtitle
 import jamovi_mobile.composeapp.generated.resources.wire_contract_ready
 import org.jamovi.mobile.shared.currentPlatformName
+import org.jamovi.mobile.ui.datagrid.JamoviDataGrid
 import org.jetbrains.compose.resources.stringResource
 
 private val JamoviLightColors = lightColorScheme()
 private val JamoviDarkColors = darkColorScheme()
 
 /**
- * Root Compose Multiplatform application shell integrating Phase 2 networking, recovery status, and SAF document controls.
+ * Root Compose Multiplatform application shell integrating Phase 2 networking, SAF controls,
+ * and Phase 3 virtualized tablet spreadsheet (`JM-301`).
  */
 @Composable
 fun JamoviApp(
@@ -50,49 +50,53 @@ fun JamoviApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(24.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = stringResource(Res.string.app_title),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
                     text = stringResource(Res.string.gateway_track_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
                     text = stringResource(Res.string.wire_contract_ready, currentPlatformName()),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                 )
 
                 if (controller != null) {
                     val state by controller.uiState.collectAsState()
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = "Session Status: ${state.connectionState.statusText}",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                             )
-                            OutlinedTextField(
-                                value = state.serverUrl,
-                                onValueChange = { controller.updateServerCredentials(it, state.bearerToken) },
-                                label = { Text("Server HTTPS URL") },
-                                singleLine = true,
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = state.bearerToken,
-                                onValueChange = { controller.updateServerCredentials(state.serverUrl, it) },
-                                label = { Text("Bearer JWT") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = state.serverUrl,
+                                    onValueChange = { controller.updateServerCredentials(it, state.bearerToken) },
+                                    label = { Text("Server HTTPS URL") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = state.bearerToken,
+                                    onValueChange = { controller.updateServerCredentials(state.serverUrl, it) },
+                                    label = { Text("Bearer JWT") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = onPickDocumentClick,
@@ -139,6 +143,17 @@ fun JamoviApp(
                                 )
                             }
                         }
+                    }
+
+                    val store = controller.activeGridStore
+                    if (store != null) {
+                        JamoviDataGrid(
+                            state = state.gridState,
+                            gridStore = store,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
                     }
                 }
             }
