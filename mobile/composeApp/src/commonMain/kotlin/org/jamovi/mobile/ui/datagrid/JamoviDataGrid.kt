@@ -76,6 +76,7 @@ import org.jamovi.mobile.shared.datagrid.GridColumnMeta
 import org.jamovi.mobile.shared.datagrid.GridSelectionRange
 import org.jamovi.mobile.shared.datagrid.GridViewport
 import org.jamovi.mobile.shared.datagrid.computeVisibleColumnWindow
+import org.jamovi.mobile.ui.variables.VariableEditorSheet
 import kotlin.math.max
 import kotlin.math.min
 
@@ -84,11 +85,11 @@ private val HEADER_HEIGHT = 46.dp
 private val ROW_HEIGHT = 36.dp
 
 /**
- * 2D virtualized tablet spreadsheet grid (`JM-301` + `JM-302`) synced with `DataSetGridStore`.
+ * 2D virtualized tablet spreadsheet grid (`JM-301` + `JM-302` + `JM-303`) synced with `DataSetGridStore`.
  *
  * Supports touch & S-Pen cell focus, multi-cell range selection (tap + long-press / Range chip),
- * inline value & level editing (`DataSetRR` `SET`), clipboard TSV Copy/Paste, and server-synced
- * `UNDO` / `REDO` tracking `changesCount` & `changesPosition`.
+ * inline value & level editing (`DataSetRR` `SET`), clipboard TSV Copy/Paste, server-synced
+ * `UNDO` / `REDO` tracking `changesCount` & `changesPosition`, and variable/measure-type drawer editing.
  */
 @Composable
 fun JamoviDataGrid(
@@ -126,6 +127,7 @@ fun JamoviDataGrid(
 
     val selection = state.selection
     var rangeSelectMode by remember(state.instanceId) { mutableStateOf(false) }
+    var variableEditorColIndex by remember(state.instanceId) { mutableStateOf<Int?>(null) }
 
     val focusedRow = selection?.focusRow
     val focusedCol = selection?.focusCol
@@ -266,6 +268,9 @@ fun JamoviDataGrid(
                 val clip = clipboardManager.getText()?.text ?: return@GridEditToolbar
                 coroutineScope.launch { gridStore.pasteClipboardText(sel, clip) }
             },
+            onEditVariable = {
+                variableEditorColIndex = focusedCol ?: 0
+            },
         )
 
         if (!state.lastError.isNullOrBlank()) {
@@ -381,6 +386,12 @@ fun JamoviDataGrid(
                                         onClick = {
                                             gridStore.selectColumn(colIdx)
                                             rangeSelectMode = false
+                                            onCellSelected(0, colIdx)
+                                        },
+                                        onDoubleClick = {
+                                            gridStore.selectColumn(colIdx)
+                                            rangeSelectMode = false
+                                            variableEditorColIndex = colIdx
                                             onCellSelected(0, colIdx)
                                         },
                                     )
@@ -523,6 +534,46 @@ fun JamoviDataGrid(
             }
         }
     }
+
+    val openVarIdx = variableEditorColIndex
+    if (openVarIdx != null && columns.isNotEmpty()) {
+        VariableEditorSheet(
+            columns = columns,
+            initialColumnIndex = openVarIdx,
+            isSyncing = state.isSyncing,
+            serverError = state.lastError,
+            onSelectColumnIndex = { nextIdx ->
+                variableEditorColIndex = nextIdx
+                gridStore.selectColumn(nextIdx)
+            },
+            onApplyUpdate = { updateReq ->
+                coroutineScope.launch {
+                    val result = gridStore.modifyVariable(updateReq)
+                    if (result.isSuccess) {
+                        variableEditorColIndex = null
+                    }
+                }
+            },
+            onInsertVariable = { afterCol ->
+                coroutineScope.launch {
+                    val result = gridStore.insertDataVariable(afterDisplayCol = afterCol)
+                    if (result.isSuccess) {
+                        variableEditorColIndex = (afterCol + 1).coerceIn(0, gridStore.state.value.visibleColumns.lastIndex)
+                    }
+                }
+            },
+            onDeleteVariable = { colId ->
+                coroutineScope.launch {
+                    val result = gridStore.deleteVariable(colId)
+                    if (result.isSuccess) {
+                        val remaining = gridStore.state.value.visibleColumns
+                        variableEditorColIndex = if (remaining.isEmpty()) null else openVarIdx.coerceIn(0, remaining.lastIndex)
+                    }
+                }
+            },
+            onDismiss = { variableEditorColIndex = null },
+        )
+    }
 }
 
 @Composable
@@ -542,6 +593,7 @@ private fun GridEditToolbar(
     onClear: () -> Unit,
     onCopy: () -> Unit,
     onPaste: () -> Unit,
+    onEditVariable: () -> Unit,
 ) {
     val columns = state.visibleColumns
     val selectionLabel = remember(selection, columns) {
@@ -623,6 +675,14 @@ private fun GridEditToolbar(
                     modifier = Modifier.height(34.dp),
                 ) {
                     Text("Clear", style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(
+                    onClick = onEditVariable,
+                    enabled = columns.isNotEmpty() && !state.isSyncing,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text("Variable", style = MaterialTheme.typography.labelMedium)
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -740,11 +800,13 @@ private fun GridMetaStatusBar(state: DataGridSnapshotState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnHeaderCell(
     column: GridColumnMeta,
     isSelected: Boolean,
     onClick: () -> Unit,
+    onDoubleClick: () -> Unit,
 ) {
     val badge = when {
         column.columnType == ColumnType.FILTER -> "F"
@@ -765,7 +827,10 @@ private fun ColumnHeaderCell(
                 },
             )
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onDoubleClick = onDoubleClick,
+            )
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

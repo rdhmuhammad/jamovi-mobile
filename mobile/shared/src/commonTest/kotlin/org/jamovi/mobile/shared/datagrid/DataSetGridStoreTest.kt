@@ -624,4 +624,299 @@ class DataSetGridStoreTest {
         store.close()
         comsClient.disconnect()
     }
+
+    @Test
+    fun validatesVariableUpdatesAndNormalizesMissingValueRules() {
+        assertEquals("== -99", normalizeMissingValueRule("-99", DataSetSchema.ColumnSchema.DataType.INTEGER))
+        assertEquals("== 'NA'", normalizeMissingValueRule("NA", DataSetSchema.ColumnSchema.DataType.TEXT))
+        assertEquals("< 0", normalizeMissingValueRule(" < 0 ", DataSetSchema.ColumnSchema.DataType.DECIMAL))
+        assertEquals(null, normalizeMissingValueRule("   ", DataSetSchema.ColumnSchema.DataType.DECIMAL))
+
+        val cols = listOf(
+            GridColumnMeta(
+                id = 1, datasetIndex = 0, displayIndex = 0, name = "len",
+                columnType = ColumnType.DATA,
+                dataType = DataSetSchema.ColumnSchema.DataType.DECIMAL,
+                measureType = DataSetSchema.MeasureType.CONTINUOUS,
+                widthDp = 100, dps = 2, hidden = false, active = true,
+            ),
+            GridColumnMeta(
+                id = 2, datasetIndex = 1, displayIndex = 1, name = "group",
+                columnType = ColumnType.DATA,
+                dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                measureType = DataSetSchema.MeasureType.NOMINAL,
+                widthDp = 100, dps = 0, hidden = false, active = true,
+            ),
+        )
+
+        assertTrue(
+            validateVariableUpdate(
+                VariableUpdateRequest(
+                    columnId = 2,
+                    name = "",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.NOMINAL,
+                ),
+                cols,
+            ) != null,
+        )
+        assertTrue(
+            validateVariableUpdate(
+                VariableUpdateRequest(
+                    columnId = 2,
+                    name = "len",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.NOMINAL,
+                ),
+                cols,
+            ) != null,
+        )
+        assertTrue(
+            validateVariableUpdate(
+                VariableUpdateRequest(
+                    columnId = 2,
+                    name = "group",
+                    dataType = DataSetSchema.ColumnSchema.DataType.TEXT,
+                    measureType = DataSetSchema.MeasureType.CONTINUOUS,
+                ),
+                cols,
+            ) != null,
+        )
+        assertEquals(
+            null,
+            validateVariableUpdate(
+                VariableUpdateRequest(
+                    columnId = 2,
+                    name = "group_num",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.CONTINUOUS,
+                ),
+                cols,
+            ),
+        )
+    }
+
+    @Test
+    fun modifiesVariableMeasureLevelsMissingRulesInsertDeleteAndInvalidatesColumnTiles() = runTest {
+        var currentColSchema = DataSetSchema.ColumnSchema(
+            id = 10,
+            index = 0,
+            name = "dose",
+            description = "",
+            columnType = ColumnType.DATA,
+            dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+            measureType = DataSetSchema.MeasureType.NOMINAL,
+            autoMeasure = false,
+            hasLevels = true,
+            levels = listOf(
+                VariableLevel(value_ = 1, label = "low", importValue = "1", pinned = false),
+                VariableLevel(value_ = 2, label = "high", importValue = "2", pinned = false),
+            ),
+            trimLevels = true,
+            missingValues = emptyList(),
+        )
+        val extraCols = mutableListOf<DataSetSchema.ColumnSchema>()
+        val seenRequests = mutableListOf<DataSetRR>()
+        var getCalls = 0
+
+        val comsClient = JamoviComsClient(
+            connector = ComsWebSocketConnector { instanceId ->
+                FakeComsWebSocketSession(instanceId) { session, msg ->
+                    if (msg.payloadType == JamoviComsClient.PAYLOAD_DATASET_RR) {
+                        val req = JamoviWireCodec.decodeDataSetRR(msg.payload.toByteArray())
+                        seenRequests += req
+                        val resp = when (req.op) {
+                            GetSet.GET -> {
+                                getCalls++
+                                val blockCols = (listOf(currentColSchema) + extraCols)
+                                val vals = ArrayList<DataSetRR.DataBlock.CellValue>()
+                                for (c in blockCols.indices) {
+                                    vals += DataSetRR.DataBlock.CellValue(i = 1)
+                                    vals += DataSetRR.DataBlock.CellValue(i = 2)
+                                }
+                                DataSetRR(
+                                    op = GetSet.GET,
+                                    incData = true,
+                                    data_ = listOf(
+                                        DataSetRR.DataBlock(
+                                            rowStart = 0,
+                                            rowCount = 2,
+                                            columnStart = 0,
+                                            columnCount = blockCols.size,
+                                            values = vals,
+                                        ),
+                                    ),
+                                )
+                            }
+                            GetSet.SET -> {
+                                val modCol = req.schema?.columns?.firstOrNull()
+                                    ?: error("Expected schema column in SET")
+                                when (modCol.action) {
+                                    DataSetSchema.ColumnSchema.Action.MODIFY -> {
+                                        currentColSchema = modCol
+                                        DataSetRR(
+                                            op = GetSet.SET,
+                                            incSchema = true,
+                                            schema = DataSetSchema(
+                                                filtersVisible = true,
+                                                columns = listOf(currentColSchema),
+                                                rowCount = 2,
+                                                vRowCount = 2,
+                                                columnCount = 1 + extraCols.size,
+                                                vColumnCount = 1 + extraCols.size,
+                                                tColumnCount = 1 + extraCols.size,
+                                                rowCountExFiltered = 2,
+                                            ),
+                                            changesCount = 2,
+                                            changesPosition = 1,
+                                        )
+                                    }
+                                    DataSetSchema.ColumnSchema.Action.INSERT -> {
+                                        val inserted = modCol.copy(
+                                            id = 99,
+                                            name = modCol.name.ifBlank { "Var 2" },
+                                            action = DataSetSchema.ColumnSchema.Action.INSERT,
+                                        )
+                                        extraCols += inserted
+                                        DataSetRR(
+                                            op = GetSet.SET,
+                                            incSchema = true,
+                                            schema = DataSetSchema(
+                                                filtersVisible = true,
+                                                columns = listOf(inserted),
+                                                rowCount = 2,
+                                                vRowCount = 2,
+                                                columnCount = 2,
+                                                vColumnCount = 2,
+                                                tColumnCount = 2,
+                                                rowCountExFiltered = 2,
+                                            ),
+                                            changesCount = 3,
+                                            changesPosition = 2,
+                                        )
+                                    }
+                                    DataSetSchema.ColumnSchema.Action.REMOVE -> {
+                                        extraCols.removeAll { it.id == modCol.id }
+                                        DataSetRR(
+                                            op = GetSet.SET,
+                                            incSchema = true,
+                                            schema = DataSetSchema(
+                                                filtersVisible = true,
+                                                columns = listOf(modCol),
+                                                rowCount = 2,
+                                                vRowCount = 2,
+                                                columnCount = 1,
+                                                vColumnCount = 1,
+                                                tColumnCount = 1,
+                                                rowCountExFiltered = 2,
+                                            ),
+                                            changesCount = 4,
+                                            changesPosition = 3,
+                                        )
+                                    }
+                                }
+                            }
+                            else -> DataSetRR(op = req.op)
+                        }
+                        session.pushMessage(
+                            ComsMessage(
+                                id = msg.id,
+                                instanceId = instanceId,
+                                payloadType = JamoviComsClient.PAYLOAD_DATASET_RR,
+                                payload = JamoviWireCodec.encodeDataSetRR(resp).toByteString(),
+                                status = Status.COMPLETE,
+                            ),
+                        )
+                    }
+                }
+            },
+            parentContext = backgroundScope.coroutineContext,
+        )
+
+        val store = DataSetGridStore(
+            comsClient = comsClient,
+            tileRows = 16,
+            tileCols = 4,
+            parentContext = backgroundScope.coroutineContext,
+        )
+        comsClient.connect("inst-var")
+        store.loadInitial(
+            instanceId = "inst-var",
+            info = InfoResponse(
+                hasDataSet = true,
+                title = "VarEditorTrial",
+                schema = DataSetSchema(
+                    columns = listOf(currentColSchema),
+                    rowCount = 2,
+                    vRowCount = 2,
+                    columnCount = 1,
+                    vColumnCount = 1,
+                    tColumnCount = 1,
+                    rowCountExFiltered = 2,
+                    filtersVisible = true,
+                ),
+            ),
+        )
+        // Before switch: NOMINAL level labels displayed ("low", "high")
+        assertEquals("low", store.cellAt(0, 0).value.formatForDisplay())
+        assertEquals("high", store.cellAt(1, 0).value.formatForDisplay())
+        val initialGets = getCalls
+
+        // Pin & rename/reorder levels first while ORDINAL
+        val reordered = listOf(
+            VariableLevel(value_ = 2, label = "High Dose", importValue = "2", pinned = true),
+            VariableLevel(value_ = 1, label = "Low Dose", importValue = "1", pinned = true),
+        )
+        assertTrue(
+            store.modifyVariable(
+                VariableUpdateRequest(
+                    columnId = 10,
+                    name = "dose_ord",
+                    description = "Dosage ordinal",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.ORDINAL,
+                    trimLevels = false,
+                    orderedLevels = reordered,
+                    missingValues = listOf("== -99"),
+                ),
+            ).isSuccess,
+        )
+        assertTrue(getCalls > initialGets, "Expected invalidated column tiles to re-fetch after schema update")
+        assertEquals("Low Dose", store.cellAt(0, 0).value.formatForDisplay())
+        val updatedMeta = store.state.value.visibleColumns.single()
+        assertEquals("dose_ord", updatedMeta.name)
+        assertEquals("Dosage ordinal", updatedMeta.description)
+        assertEquals(DataSetSchema.MeasureType.ORDINAL, updatedMeta.measureType)
+        assertFalse(updatedMeta.trimLevels)
+        assertEquals(listOf("== -99"), updatedMeta.missingValues)
+        assertEquals(listOf(2, 1), updatedMeta.orderedLevels.map { it.value_ })
+        assertTrue(updatedMeta.orderedLevels.all { it.pinned })
+
+        // Now switch Nominal/Ordinal -> Continuous -> levels cleared and raw numbers displayed ("1", "2")
+        assertTrue(
+            store.modifyVariable(
+                VariableUpdateRequest(
+                    columnId = 10,
+                    name = "dose_cont",
+                    description = "Numeric dosage",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.CONTINUOUS,
+                    orderedLevels = updatedMeta.orderedLevels,
+                    missingValues = listOf("== -99"),
+                ),
+            ).isSuccess,
+        )
+        assertEquals(DataSetSchema.MeasureType.CONTINUOUS, store.state.value.visibleColumns.single().measureType)
+        assertEquals("1", store.cellAt(0, 0).value.formatForDisplay())
+        assertEquals("2", store.cellAt(1, 0).value.formatForDisplay())
+
+        // Insert then delete variable
+        assertTrue(store.insertDataVariable(afterDisplayCol = 0, name = "extra").isSuccess)
+        assertEquals(listOf("dose_cont", "extra"), store.state.value.visibleColumns.map { it.name })
+        assertTrue(store.deleteVariable(99).isSuccess)
+        assertEquals(listOf("dose_cont"), store.state.value.visibleColumns.map { it.name })
+
+        store.close()
+        comsClient.disconnect()
+    }
 }

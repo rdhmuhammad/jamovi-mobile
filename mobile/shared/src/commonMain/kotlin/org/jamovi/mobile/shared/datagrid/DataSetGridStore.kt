@@ -6,6 +6,7 @@ import jamovi.coms.DataSetSchema
 import jamovi.coms.GetSet
 import jamovi.coms.InfoResponse
 import jamovi.coms.SpecialValues
+import jamovi.coms.VariableLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -607,6 +608,190 @@ class DataSetGridStore(
         )
     }
 
+    suspend fun modifyVariable(update: VariableUpdateRequest): Result<Unit> {
+        val triple = try {
+            lock.withLock {
+                if (currentInstanceId.isBlank()) {
+                    throw IllegalStateException("No dataset loaded")
+                }
+                val existing = allColumns.firstOrNull { it.id == update.columnId }
+                    ?: throw IllegalArgumentException("Variable id ${update.columnId} not found")
+                if (existing.columnType == ColumnType.OUTPUT) {
+                    throw IllegalArgumentException("Output columns cannot be modified")
+                }
+                val validationErr = validateVariableUpdate(update, allColumns)
+                if (validationErr != null) {
+                    throw IllegalArgumentException(validationErr)
+                }
+
+                val isContinuous = update.measureType == DataSetSchema.MeasureType.CONTINUOUS
+                val preparedLevels = if (!isContinuous && update.orderedLevels.isNotEmpty()) {
+                    update.orderedLevels.mapIndexed { idx, lvl ->
+                        VariableLevel(
+                            value_ = if (update.dataType == DataSetSchema.ColumnSchema.DataType.TEXT) idx else lvl.value_,
+                            label = lvl.label,
+                            importValue = lvl.importValue.ifBlank { lvl.label },
+                            pinned = lvl.pinned,
+                            filtered = lvl.filtered,
+                            treatAsMissing = lvl.treatAsMissing,
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val colSchema = DataSetSchema.ColumnSchema(
+                    id = existing.id,
+                    name = update.name.trim(),
+                    index = existing.datasetIndex,
+                    action = DataSetSchema.ColumnSchema.Action.MODIFY,
+                    columnType = if (existing.columnType == ColumnType.NONE) ColumnType.DATA else existing.columnType,
+                    dataType = update.dataType,
+                    measureType = update.measureType,
+                    autoMeasure = update.autoMeasure,
+                    width = existing.widthDp,
+                    dps = update.dps.coerceIn(0, 8),
+                    hasLevels = !isContinuous && preparedLevels.isNotEmpty(),
+                    levels = preparedLevels,
+                    importName = existing.importName,
+                    formula = existing.formula,
+                    description = update.description.trim(),
+                    hidden = existing.hidden,
+                    active = existing.active,
+                    filterNo = existing.filterNo,
+                    trimLevels = update.trimLevels,
+                    transform = existing.transform,
+                    parentId = existing.parentId,
+                    missingValues = update.missingValues,
+                )
+
+                val typeChanged = existing.dataType != update.dataType || existing.measureType != update.measureType
+                val needsFollowUpLevels = typeChanged && !isContinuous && preparedLevels.isNotEmpty()
+
+                emitStateLocked(isSyncing = true, lastError = null)
+                Triple(
+                    currentInstanceId,
+                    DataSetRR(
+                        op = GetSet.SET,
+                        incSchema = true,
+                        schema = DataSetSchema(
+                            filtersVisible = filtersVisible,
+                            columns = listOf(colSchema),
+                        ),
+                    ),
+                    if (needsFollowUpLevels) {
+                        DataSetRR(
+                            op = GetSet.SET,
+                            incSchema = true,
+                            schema = DataSetSchema(
+                                filtersVisible = filtersVisible,
+                                columns = listOf(colSchema),
+                            ),
+                        )
+                    } else {
+                        null
+                    },
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            lock.withLock {
+                emitStateLocked(
+                    isSyncing = inFlightTiles.isNotEmpty(),
+                    lastError = t.message ?: "Failed updating variable",
+                )
+            }
+            return Result.failure(t)
+        }
+
+        val (instId, req, followUpLevelsReq) = triple
+        val firstRes = sendMutationRequest(instanceId = instId, request = req)
+        if (firstRes.isFailure || followUpLevelsReq == null) return firstRes
+        return sendMutationRequest(instanceId = instId, request = followUpLevelsReq)
+    }
+
+    suspend fun insertDataVariable(
+        afterDisplayCol: Int? = null,
+        name: String = "",
+        dataType: DataSetSchema.ColumnSchema.DataType = DataSetSchema.ColumnSchema.DataType.DECIMAL,
+        measureType: DataSetSchema.MeasureType = DataSetSchema.MeasureType.CONTINUOUS,
+    ): Result<Unit> {
+        val (instId, req) = try {
+            lock.withLock {
+                if (currentInstanceId.isBlank()) throw IllegalStateException("No dataset loaded")
+                val targetIndex = if (afterDisplayCol != null && afterDisplayCol in visibleColumns.indices) {
+                    visibleColumns[afterDisplayCol].datasetIndex + 1
+                } else {
+                    allColumns.size
+                }
+                emitStateLocked(isSyncing = true, lastError = null)
+                currentInstanceId to DataSetRR(
+                    op = GetSet.SET,
+                    incSchema = true,
+                    schema = DataSetSchema(
+                        filtersVisible = filtersVisible,
+                        columns = listOf(
+                            DataSetSchema.ColumnSchema(
+                                index = targetIndex,
+                                action = DataSetSchema.ColumnSchema.Action.INSERT,
+                                name = name.trim(),
+                                columnType = ColumnType.DATA,
+                                dataType = dataType,
+                                measureType = measureType,
+                                autoMeasure = name.isBlank(),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            lock.withLock {
+                emitStateLocked(isSyncing = inFlightTiles.isNotEmpty(), lastError = t.message ?: "Insert variable failed")
+            }
+            return Result.failure(t)
+        }
+        return sendMutationRequest(instanceId = instId, request = req)
+    }
+
+    suspend fun deleteVariable(columnId: Int): Result<Unit> {
+        val (instId, req) = try {
+            lock.withLock {
+                if (currentInstanceId.isBlank()) throw IllegalStateException("No dataset loaded")
+                val existing = allColumns.firstOrNull { it.id == columnId }
+                    ?: throw IllegalArgumentException("Variable id $columnId not found")
+                if (allColumns.count { !it.hidden } <= 1) {
+                    throw IllegalArgumentException("Cannot remove the last visible variable")
+                }
+                emitStateLocked(isSyncing = true, lastError = null)
+                currentInstanceId to DataSetRR(
+                    op = GetSet.SET,
+                    incSchema = true,
+                    schema = DataSetSchema(
+                        filtersVisible = filtersVisible,
+                        columns = listOf(
+                            DataSetSchema.ColumnSchema(
+                                id = existing.id,
+                                index = existing.datasetIndex,
+                                action = DataSetSchema.ColumnSchema.Action.REMOVE,
+                            ),
+                        ),
+                    ),
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            lock.withLock {
+                emitStateLocked(isSyncing = inFlightTiles.isNotEmpty(), lastError = t.message ?: "Delete variable failed")
+            }
+            return Result.failure(t)
+        }
+        return sendMutationRequest(instanceId = instId, request = req)
+    }
+
     private suspend fun sendMutationRequest(
         instanceId: String,
         request: DataSetRR,
@@ -743,32 +928,44 @@ class DataSetGridStore(
 
     private fun applyIncrementalSchemaLocked(schema: DataSetSchema) {
         if (schema.columns.isNotEmpty()) {
+            var anyStructuralOrFormatChange = false
             for (colPb in schema.columns) {
                 when (colPb.action) {
                     DataSetSchema.ColumnSchema.Action.REMOVE -> {
                         allColumns.removeAll { it.id == colPb.id }
+                        anyStructuralOrFormatChange = true
                     }
                     DataSetSchema.ColumnSchema.Action.INSERT -> {
                         val insertAt = colPb.index.coerceIn(0, allColumns.size)
                         allColumns.add(insertAt, toColumnMeta(colPb, fallbackIndex = insertAt))
+                        anyStructuralOrFormatChange = true
                     }
                     DataSetSchema.ColumnSchema.Action.MODIFY -> {
                         val existingIdx = allColumns.indexOfFirst { it.id == colPb.id }
                         if (existingIdx >= 0) {
+                            val oldCol = allColumns[existingIdx]
                             val updated = toColumnMeta(colPb, fallbackIndex = existingIdx)
                             allColumns[existingIdx] = updated
-                            if (colPb.dataChanged) {
-                                val targetDisplayCol = updated.displayIndex
-                                invalidateColumnTilesLocked(targetDisplayCol)
+                            val formatOrTypeChanged = oldCol.dataType != updated.dataType ||
+                                oldCol.measureType != updated.measureType ||
+                                oldCol.orderedLevels != updated.orderedLevels ||
+                                oldCol.dps != updated.dps ||
+                                oldCol.missingValues != updated.missingValues
+                            if (colPb.dataChanged || formatOrTypeChanged) {
+                                invalidateColumnTilesLocked(oldCol.displayIndex)
+                                anyStructuralOrFormatChange = true
                             }
                         } else {
                             allColumns += toColumnMeta(colPb, fallbackIndex = allColumns.size)
+                            anyStructuralOrFormatChange = true
                         }
                     }
                 }
             }
-            if (schema.columns.any { it.dataChanged || it.action != DataSetSchema.ColumnSchema.Action.MODIFY }) {
-                tileCache.clear()
+            if (anyStructuralOrFormatChange) {
+                if (schema.columns.any { it.action != DataSetSchema.ColumnSchema.Action.MODIFY }) {
+                    tileCache.clear()
+                }
                 schemaEpoch++
             }
         }
@@ -949,8 +1146,16 @@ class DataSetGridStore(
             active = colPb.active,
             autoMeasure = colPb.autoMeasure,
             filterNo = colPb.filterNo,
+            description = colPb.description,
+            trimLevels = colPb.trimLevels,
+            hasLevels = colPb.hasLevels,
+            orderedLevels = colPb.levels,
             levelsByValue = levelsMap,
             missingValues = colPb.missingValues,
+            formula = colPb.formula,
+            importName = colPb.importName,
+            transform = colPb.transform,
+            parentId = colPb.parentId,
         )
     }
 

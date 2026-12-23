@@ -1,14 +1,24 @@
 package org.jamovi.mobile.shared.live
 
+import jamovi.coms.AnalysisOption
+import jamovi.coms.AnalysisOptions
+import jamovi.coms.AnalysisRequest
+import jamovi.coms.AnalysisResponse
+import jamovi.coms.AnalysisStatus
 import jamovi.coms.ColumnType
 import jamovi.coms.DataSetRR
 import jamovi.coms.DataSetSchema
 import jamovi.coms.GetSet
+import jamovi.coms.VariableLevel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.jamovi.mobile.shared.coms.JamoviComsClient
 import org.jamovi.mobile.shared.coms.KtorComsWebSocketConnector
 import org.jamovi.mobile.shared.datagrid.DataSetGridStore
 import org.jamovi.mobile.shared.datagrid.GridViewport
+import org.jamovi.mobile.shared.datagrid.VariableUpdateRequest
 import org.jamovi.mobile.shared.net.JamoviHttpClient
 import org.jamovi.mobile.shared.net.JamoviServerConfig
 import org.jamovi.mobile.shared.net.JamoviTlsConfig
@@ -233,6 +243,154 @@ class Phase3LiveDataGridIntegrationTest {
                 "[LIVE-OK] JM-302: Filtered view cell edit ($originalDoseRow0 -> $targetDoseLabel), TSV paste/copy, clear, UNDO/REDO verified " +
                     "(changesCount=${gridStore.state.value.changesCount}, changesPosition=${gridStore.state.value.changesPosition})",
             )
+
+            // JM-303 Live Verification: changing variable from Nominal/Ordinal to Continuous immediately reflects
+            // in server DataSetSchema, re-decodes cells cleanly, and triggers re-execution of active analyses.
+            val analysisChannel = Channel<AnalysisResponse>(Channel.UNLIMITED)
+            val analysisJob = launch {
+                comsClient.analysisResponses.collect { resp ->
+                    if (resp.analysisId == 304) {
+                        analysisChannel.trySend(resp)
+                    }
+                }
+            }
+            val doseColBefore = gridStore.state.value.visibleColumns.first { it.name == "dose" }
+            assertTrue(
+                doseColBefore.measureType == DataSetSchema.MeasureType.NOMINAL ||
+                    doseColBefore.measureType == DataSetSchema.MeasureType.ORDINAL,
+                "Expected 'dose' to start Nominal/Ordinal, got ${doseColBefore.measureType}",
+            )
+
+            val runDescriptivesReq = AnalysisRequest(
+                instanceId = instId,
+                analysisId = 304,
+                name = "descriptives",
+                ns = "jmv",
+                perform = AnalysisRequest.Perform.RUN,
+                revision = 1,
+                enabled = true,
+                options = AnalysisOptions(
+                    hasNames = true,
+                    names = listOf("vars", "freq"),
+                    options = listOf(
+                        AnalysisOption(
+                            c = AnalysisOptions(
+                                hasNames = false,
+                                options = listOf(AnalysisOption(s = "dose")),
+                            ),
+                        ),
+                        AnalysisOption(o = AnalysisOption.Other.TRUE),
+                    ),
+                ),
+            )
+            comsClient.sendAnalysisRequest(instId, runDescriptivesReq)
+
+            val initialComplete = withTimeout(45_000L) {
+                var found: AnalysisResponse
+                while (true) {
+                    val frame = analysisChannel.receive()
+                    if (frame.status == AnalysisStatus.ANALYSIS_COMPLETE) {
+                        found = frame
+                        break
+                    } else if (frame.status == AnalysisStatus.ANALYSIS_ERROR) {
+                        error("Analysis 304 failed before measureType change: ${frame.error?.message}")
+                    }
+                }
+                found
+            }
+            val hadFreqInitially = initialComplete.results?.group?.elements?.any {
+                it.name.equals("frequencies", ignoreCase = true) ||
+                    it.title.contains("Freq", ignoreCase = true)
+            } == true
+            assertTrue(hadFreqInitially, "Expected Frequencies element when 'dose' is ${doseColBefore.measureType}")
+
+            // Drain any stale buffered frames before switching measureType -> Continuous
+            while (analysisChannel.tryReceive().isSuccess) { }
+
+            // Switch 'dose' from Nominal/Ordinal -> Continuous (plus description and missing-value rule)
+            val modifyRes = gridStore.modifyVariable(
+                VariableUpdateRequest(
+                    columnId = doseColBefore.id,
+                    name = "dose",
+                    description = "Dose in mg/day",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.CONTINUOUS,
+                    autoMeasure = false,
+                    trimLevels = doseColBefore.trimLevels,
+                    orderedLevels = doseColBefore.orderedLevels,
+                    missingValues = listOf("== 99"),
+                    dps = doseColBefore.dps,
+                ),
+            )
+            assertTrue(modifyRes.isSuccess, "modifyVariable dose->Continuous failed: ${modifyRes.exceptionOrNull()}")
+
+            val doseColAfter = gridStore.state.value.visibleColumns.first { it.name == "dose" }
+            assertEquals(DataSetSchema.MeasureType.CONTINUOUS, doseColAfter.measureType)
+            assertEquals("Dose in mg/day", doseColAfter.description)
+            assertEquals(listOf("== 99"), doseColAfter.missingValues)
+
+            // Verify server persisted schema directly via fresh InfoRequest
+            val refreshedInfo = comsClient.requestInfo(instId)
+            val serverDoseCol = refreshedInfo.schema?.columns?.first { it.name == "dose" }
+                ?: error("Missing 'dose' in refreshed server InfoResponse")
+            assertEquals(DataSetSchema.MeasureType.CONTINUOUS, serverDoseCol.measureType)
+            assertEquals("Dose in mg/day", serverDoseCol.description)
+            assertEquals(listOf("== 99"), serverDoseCol.missingValues)
+
+            // Verify server automatically re-ran active analysis 304 with updated Continuous measureType
+            val recomputedComplete = withTimeout(45_000L) {
+                var found: AnalysisResponse
+                while (true) {
+                    val frame = analysisChannel.receive()
+                    if (frame.status == AnalysisStatus.ANALYSIS_COMPLETE) {
+                        found = frame
+                        break
+                    } else if (frame.status == AnalysisStatus.ANALYSIS_ERROR) {
+                        error("Analysis 304 failed after measureType change: ${frame.error?.message}")
+                    }
+                }
+                found
+            }
+            val descTableAfter = recomputedComplete.results?.group?.elements?.firstOrNull { it.table != null }?.table
+                ?: error("Expected Descriptives table after Continuous switch")
+            assertTrue(descTableAfter.columns.isNotEmpty())
+            analysisJob.cancel()
+
+            // Verify insertDataVariable + pinned/renamed VariableLevel + deleteVariable on live server
+            val colCountBeforeInsert = gridStore.state.value.visibleColumns.size
+            assertTrue(
+                gridStore.insertDataVariable(
+                    afterDisplayCol = 2,
+                    name = "trial_arm",
+                    dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                    measureType = DataSetSchema.MeasureType.NOMINAL,
+                ).isSuccess,
+            )
+            assertEquals(colCountBeforeInsert + 1, gridStore.state.value.visibleColumns.size)
+            val armCol = gridStore.state.value.visibleColumns.first { it.name == "trial_arm" }
+            assertTrue(
+                gridStore.modifyVariable(
+                    VariableUpdateRequest(
+                        columnId = armCol.id,
+                        name = "trial_arm",
+                        description = "Study arm",
+                        dataType = DataSetSchema.ColumnSchema.DataType.INTEGER,
+                        measureType = DataSetSchema.MeasureType.ORDINAL,
+                        trimLevels = false,
+                        orderedLevels = listOf(
+                            VariableLevel(value_ = 1, label = "Arm A", importValue = "1", pinned = true),
+                            VariableLevel(value_ = 2, label = "Arm B", importValue = "2", pinned = true),
+                        ),
+                    ),
+                ).isSuccess,
+            )
+            val editedArm = gridStore.state.value.visibleColumns.first { it.id == armCol.id }
+            assertEquals(DataSetSchema.MeasureType.ORDINAL, editedArm.measureType)
+            assertEquals(listOf("Arm A", "Arm B"), editedArm.orderedLevels.map { it.label })
+            assertTrue(gridStore.deleteVariable(armCol.id).isSuccess)
+            assertEquals(colCountBeforeInsert, gridStore.state.value.visibleColumns.size)
+
+            println("[LIVE-OK] JM-303: Variable schema (dose Nominal->Continuous + active analysis 303 recomputed, levels pinned, insert/delete) verified")
         } finally {
             gridStore.close()
             comsClient.close()

@@ -126,14 +126,77 @@ data class GridColumnMeta(
     val active: Boolean,
     val autoMeasure: Boolean = false,
     val filterNo: Int = 0,
+    val description: String = "",
+    val trimLevels: Boolean = true,
+    val hasLevels: Boolean = false,
+    val orderedLevels: List<VariableLevel> = emptyList(),
     val levelsByValue: Map<Int, VariableLevel> = emptyMap(),
     val missingValues: List<String> = emptyList(),
+    val formula: String = "",
+    val importName: String = "",
+    val transform: Int = 0,
+    val parentId: Int = 0,
 ) {
     val isComputedOrFilter: Boolean
         get() = columnType == ColumnType.COMPUTED ||
             columnType == ColumnType.RECODED ||
             columnType == ColumnType.FILTER ||
             columnType == ColumnType.OUTPUT
+}
+
+data class VariableUpdateRequest(
+    val columnId: Int,
+    val name: String,
+    val description: String = "",
+    val dataType: DataSetSchema.ColumnSchema.DataType,
+    val measureType: DataSetSchema.MeasureType,
+    val autoMeasure: Boolean = false,
+    val trimLevels: Boolean = true,
+    val orderedLevels: List<VariableLevel> = emptyList(),
+    val missingValues: List<String> = emptyList(),
+    val dps: Int = 2,
+)
+
+fun normalizeMissingValueRule(
+    rawInput: String,
+    dataType: DataSetSchema.ColumnSchema.DataType,
+): String? {
+    val trimmed = rawInput.trim()
+    if (trimmed.isEmpty()) return null
+    val ops = listOf("==", "!=", "<=", ">=", "<", ">", "=")
+    for (op in ops) {
+        if (trimmed.startsWith(op)) {
+            return if (trimmed.length > op.length) trimmed else null
+        }
+    }
+    if (dataType == DataSetSchema.ColumnSchema.DataType.TEXT) {
+        val unquoted = trimmed.removeSurrounding("'").removeSurrounding("\"")
+        return "== '$unquoted'"
+    }
+    val numeric = parseFiniteDoubleOrNull(trimmed)
+    return if (numeric != null) {
+        "== $trimmed"
+    } else {
+        val unquoted = trimmed.removeSurrounding("'").removeSurrounding("\"")
+        "== '$unquoted'"
+    }
+}
+
+fun validateVariableUpdate(
+    update: VariableUpdateRequest,
+    existingColumns: List<GridColumnMeta>,
+): String? {
+    val cleanName = update.name.trim()
+    if (cleanName.isEmpty()) return "Variable name cannot be blank"
+    if (existingColumns.any { it.id != update.columnId && it.name == cleanName }) {
+        return "A variable named '$cleanName' already exists"
+    }
+    if (update.dataType == DataSetSchema.ColumnSchema.DataType.TEXT &&
+        update.measureType == DataSetSchema.MeasureType.CONTINUOUS
+    ) {
+        return "Text variables cannot be Continuous; choose Nominal or Ordinal, or change Data Type to Decimal/Integer"
+    }
+    return null
 }
 
 data class GridRowMeta(
