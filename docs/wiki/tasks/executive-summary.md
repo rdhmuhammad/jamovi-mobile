@@ -9,7 +9,7 @@
 ## 1. Program Status Snapshot
 
 - **Architecture**: Reused Linux `jamovi/jamovi` statistical server over HTTPS/WSS + KMP Compose Multiplatform tablet client (`[[decisions/adr-001-https-server-offload-kmp]]`).
-- **Overall Progress**: `12 / 22` tasks `Done` (`55%`: Phase 1 `5/5` + Phase 2 `4/4` + Phase 3 `3/4` [`JM-301`, `JM-302`, `JM-303`] complete; public domain ACME TLS deferred to production setup).
+- **Overall Progress**: `13 / 22` tasks `Done` (`59%`: Phase 1 `5/5` + Phase 2 `4/4` + Phase 3 `3/4` + Phase 4 `1/5` [`JM-401`] complete; public domain ACME TLS deferred to production setup).
 - **Estimated Delivery Window**: ~14 weeks (`2026-12-14` to `2027-03-22`), Inference assuming 2 full-time engineers with AI coding assistance.
 
 | Phase | Target Window (Inference) | Tasks (Done / Total) | Status | Critical Gate / Blocker |
@@ -17,11 +17,11 @@
 | Phase 1: Server HTTPS Gateway & Protobuf | `2026-12-14` -> `2027-01-04` | `5 / 5` | `Done` | Verified on Linux Docker (`82/82` `pytest`, Caddy `tls internal` HTTPS/WSS, `.sav`/`.omv` persistence); public domain ACME TLS deferred to production setup |
 | Phase 2: KMP Network Core & `.omv` Cache | `2026-12-28` -> `2027-01-25` | `4 / 4` | `Done` | Verified (`17/17` `:shared:jvmTest`, `16/16` `:shared:testDebugUnitTest`, `:composeApp:assembleDebug`, live Docker `Phase2LiveServerIntegrationTest`) |
 | Phase 3: Compose Data Grid & Var Editor | `2027-01-11` -> `2027-02-15` | `3 / 4` | `In Progress (`JM-304` Ready)` | `JM-301`..`JM-303` verified (`25/25` `:shared:jvmTest` w/ live `Tooth Growth.sav`, `23/23` `:shared:testDebugUnitTest`, `13M` APK) |
-| Phase 4: YAML Forms & Results Viewer | `2027-01-25` -> `2027-03-01` | `0 / 5` | `Ready (`JM-401`)` | `JM-401` & `JM-403` unblocked (`JM-105`, `JM-202` `Done`); confirm whether custom-`.src.js` `.jmo` modules are required in v1 (`JM-405`) |
+| Phase 4: YAML Forms & Results Viewer | `2027-01-25` -> `2027-03-01` | `1 / 5` | `In Progress (`JM-402`, `JM-403` Ready)` | `JM-401` verified (`34` specs + `optionspb.ts` parity + live Docker `jmv::ttestIS`; `28/28` `:shared:jvmTest`, `25/25` `:shared:testDebugUnitTest`, `14M` APK); confirm `.src.js` scope (`JM-405`) |
 | Phase 5: Offline Queue, Hardening & QA | `2027-02-22` -> `2027-03-22` | `0 / 4` | `Pending` | Needs `JM-502` heavy-model soak testing and Tab S10 Lite hardware QA |
 
 ## 2. Ongoing Backlog Watchlist (Next Actions)
-- **Start next (`Up Next`)**: `JM-401` (Gradle YAML-to-Kotlin codegen), `JM-304` (Computed/Recoded/Filter Variable Editors), and `JM-403` (Native Compose `ResultsView`).
+- **Start next (`Up Next`)**: `JM-402` (Compose Analysis Controls & Variable Assignment UI), `JM-403` (Native Compose `ResultsView`), and `JM-304` (Computed/Recoded/Filter Variable Editors).
 - **Production deployment follow-ups (deferred per user instruction)**:
   1. Set `JAMOVI_PUBLIC_HOST=<domain>` and `JAMOVI_TLS_MODE=<email>` on the production host for public ACME TLS (`JM-101` production cutover).
   2. Confirm production user count (`1 user` personal vs multi-user classroom) & `JAMOVI_MAX_SESSIONS` sizing on target VM.

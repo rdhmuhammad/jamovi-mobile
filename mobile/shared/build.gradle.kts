@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.androidLibrary)
     alias(libs.plugins.wire)
+    id("org.jamovi.mobile.yamlcodegen")
+}
+
+val generatedYamlDir = layout.buildDirectory.dir("generated/source/jamoviYaml/commonMain/kotlin")
+
+jamoviYamlCodegen {
+    moduleDirs.from(
+        file("../../jmv/jamovi"),
+        file("../../plots/jamovi"),
+    )
+    outputDir.set(generatedYamlDir)
 }
 
 kotlin {
@@ -20,16 +31,19 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies {
-            api(libs.wire.runtime)
-            api(libs.kotlinx.coroutines.core)
-            api(libs.kotlinx.serialization.json)
-            api(libs.ktor.client.core)
-            api(libs.ktor.client.websockets)
-            api(libs.ktor.client.content.negotiation)
-            api(libs.ktor.serialization.kotlinx.json)
-            api(libs.okio)
-            implementation(libs.kaml)
+        commonMain {
+            kotlin.srcDir(generatedYamlDir)
+            dependencies {
+                api(libs.wire.runtime)
+                api(libs.kotlinx.coroutines.core)
+                api(libs.kotlinx.serialization.json)
+                api(libs.ktor.client.core)
+                api(libs.ktor.client.websockets)
+                api(libs.ktor.client.content.negotiation)
+                api(libs.ktor.serialization.kotlinx.json)
+                api(libs.okio)
+                implementation(libs.kaml)
+            }
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
@@ -43,6 +57,10 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
     }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+    dependsOn("generateJamoviYaml")
 }
 
 wire {

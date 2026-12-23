@@ -1,23 +1,23 @@
-﻿# Phase 4 Backlog: YAML-to-Compose Analysis Forms & Results Viewer
+# Phase 4 Backlog: YAML-to-Compose Analysis Forms & Results Viewer
 
 **Summary**: Auto-generate native Compose option forms for all 28 `jmv` and 6 `plots` modules and render `AnalysisResponse` tables, plots, and notices (`2027-01-25` to `2027-03-01`).
 **Sources**: `jmv/jamovi/*.a.yaml`, `*.u.yaml`, `plots/jamovi/*.a.yaml`, `client/analysisui/main.ts`, `client/resultsview/create.ts`, `table.ts` (`2026-12-10`).
-**Last updated**: 2026-12-10
+**Last updated**: 2026-12-23
 
 ---
 
 ## Tasks
 
 ### `JM-401` — Gradle YAML-to-Kotlin Codegen (`*.a.yaml` + `*.u.yaml` + `i18n`)
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (Tooling)` | **Dependencies**: `JM-105`
+- **Status**: `Done` (`2026-12-23`) | **Priority**: `P0` | **Owner**: `Mobile (Tooling)` | **Dependencies**: `JM-105` (`Done`)
 - **Scope**: Build a Kotlin/Gradle generator parsing `jmv/jamovi/*.a.yaml`, `*.u.yaml`, `0000.yaml`, and `plots/jamovi/*` (all `0` `.src.js` files) plus `i18n/json` into typed option defaults, `AnalysisOptions` Protobuf mappers, and UI layout trees.
-- **Likely files**: `mobile/build-logic/`, `jmv/jamovi/`, `plots/jamovi/`.
+- **Likely files**: [`JamoviYamlCodegenPlugin.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/build-logic/src/main/kotlin/org/jamovi/mobile/codegen/JamoviYamlCodegenPlugin.kt), [`JamoviPoParser.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/build-logic/src/main/kotlin/org/jamovi/mobile/codegen/JamoviPoParser.kt), [`AnalysisOptionsCodec.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisOptionsCodec.kt), [`AnalysisSpecModels.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisSpecModels.kt)
 - **Acceptance Criteria**:
-  1. Codegen succeeds across all 28 `jmv` and 6 `plots` specs with zero manual edits per analysis.
-  2. Generated `AnalysisOptions` serialize to identical Protobuf payloads as `client/main/optionspb.ts`.
+  1. Codegen succeeds across all 28 `jmv` and 6 `plots` specs with zero manual edits per analysis. — *Verified via `:shared:generateJamoviYaml`, `:shared:compileKotlinJvm`, `:shared:compileDebugKotlinAndroid`, and [`AnalysisYamlCodegenTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisYamlCodegenTest.kt) (`28` `jmv` + `6` `scatr` = `34` analyses + `.po` i18n catalogs; `25/25` `:shared:testDebugUnitTest`).*
+  2. Generated `AnalysisOptions` serialize to identical Protobuf payloads as `client/main/optionspb.ts`. — *Verified byte-for-byte in [`AnalysisYamlCodegenTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisYamlCodegenTest.kt) (incl. `arrayify` nested lists & maps) and end-to-end against live Docker R `jmv::ttestIS` on `Tooth Growth.sav` (`t≈1.915, df=58.0`) in [`Phase4LiveYamlCodegenIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase4LiveYamlCodegenIntegrationTest.kt) (`28/28` `:shared:jvmTest`).*
 
 ### `JM-402` — Compose Analysis Controls & Variable Assignment UI
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303`, `JM-401`
+- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303` (`Done`), `JM-401` (`Done`)
 - **Scope**: Implement Compose tablet controls matching `jamovi-compiler` schemas (`VariableSupplier`, `VariablesListBox`, `CheckBox`, `RadioButton`, `ComboBox`, `TextBox`, `CollapseBox`, `enable`/`filter` expressions) with touch + S-Pen ergonomics.
 - **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/analysis/`
 - **Acceptance Criteria**:
