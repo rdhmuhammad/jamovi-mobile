@@ -22,3 +22,18 @@ actual fun defaultPlatformCacheRoot(appNamespace: String): Path {
 }
 
 actual fun currentEpochMillis(): Long = System.currentTimeMillis()
+
+actual fun readZipEntries(bytes: ByteArray): Map<String, ByteArray> {
+    val out = LinkedHashMap<String, ByteArray>()
+    java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes)).use { zis ->
+        var entry = zis.nextEntry
+        while (entry != null) {
+            if (!entry.isDirectory) {
+                out[entry.name] = zis.readBytes()
+            }
+            zis.closeEntry()
+            entry = zis.nextEntry
+        }
+    }
+    return out
+}

@@ -2,7 +2,7 @@
 
 **Summary**: Build the touch and S-Pen spreadsheet UI, windowed `DataSetRR` syncing, undo/redo, and variable/formula editors (`2027-01-11` to `2027-02-15`).
 **Sources**: `server/jamovi/server/datasetcontroller.py`, `jamovi.proto`, `client/main/tableview.ts`, `client/main/dataset.ts`, `client/main/variableeditor.ts` (`2026-12-10`).
-**Last updated**: 2026-12-17
+**Last updated**: 2026-12-30
 
 ---
 
@@ -31,11 +31,11 @@
   1. Changing a variable from Nominal to Continuous immediately reflects in server `DataSetSchema` and active analyses. — *Verified via [`DataSetGridStoreTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStoreTest.kt) (`23/23` `:shared:testDebugUnitTest`, `7/7` grid tests), [`Phase3LiveDataGridIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3LiveDataGridIntegrationTest.kt) against live Docker on `Tooth Growth.sav` (`dose` Nominal -> Continuous updated server `DataSetSchema`, missing rule `== 99`, & automatically recomputed active `jmv::descriptives` analysis `304`; plus `trial_arm` insert, pinned/renamed `VariableLevel`, and delete; `25/25` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`13M` APK).*
 
 ### `JM-304` — Computed, Recoded & Filter Variable Editors
-- **Status**: `Todo` | **Priority**: `P2` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303`
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P2` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303` (`Done`)
 - **Scope**: Build formula input and recode/filter editors that submit server-evaluated formulas (`server/jamovi/server/compute/functions.py`, 61 functions) and surface formula syntax errors cleanly.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/variables/`
+- **Likely files**: [`JamoviFormulaModels.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/JamoviFormulaModels.kt), [`DataSetGridStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStore.kt), [`DerivedVariableEditorsSheet.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/variables/DerivedVariableEditorsSheet.kt), [`JamoviDataGrid.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/datagrid/JamoviDataGrid.kt)
 - **Acceptance Criteria**:
-  1. Creating a computed column using `LOG()` or `BOXCOX()` (executed on server) populates values and updates dependent analyses.
+  1. Creating a computed column using `LOG()` or `BOXCOX()` (executed on server) populates values and updates dependent analyses. — *Verified via [`JamoviFormulaAndDerivedVariablesTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/datagrid/JamoviFormulaAndDerivedVariablesTest.kt) (`4/4` in `33/33` `:shared:testDebugUnitTest`), [`Phase3And4LiveEndToEndIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3And4LiveEndToEndIntegrationTest.kt) against live Docker `Tooth Growth.sav` (`LOG(len)` -> `LN(len)` `ln(4.2)≈1.435`, `BOXCOX(len)`, live edit `len[0]=25.0` recomputing `log_len` & dependent `jmv::descriptives` Mean `2.83->2.86`, `NON_EXISTENT_FN` `formulaMessage` surfacing, `RECODED` transform `len_band`, `FILTER` `len > 20` `60->29`; `38/38` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`14M` APK).*
 
 ## Related pages
 - [[tasks/backlog]]

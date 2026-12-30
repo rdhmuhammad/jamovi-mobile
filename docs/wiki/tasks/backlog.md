@@ -2,7 +2,7 @@
 
 **Summary**: Living board tracking all pending, in-progress, blocked, and completed tasks across Phases 1 to 5.
 **Sources**: `[[decisions/adr-001-https-server-offload-kmp]]`, `[[tasks/phases/phase-1-server-gateway]]`, `[[tasks/phases/phase-2-kmp-network-cache]]`, `[[tasks/phases/phase-3-kmp-datagrid-editor]]`, `[[tasks/phases/phase-4-yaml-forms-results]]`, `[[tasks/phases/phase-5-offline-hardening-qa]]`.
-**Last updated**: 2026-12-17
+**Last updated**: 2026-12-30
 
 ---
 
@@ -16,15 +16,14 @@
 ---
 
 ## In Progress (WIP)
-*(None)*
+*(None — pull next unblocked `Up Next` task `JM-502` or `JM-503`)*
 
 ## In Review / QA
 *(None)*
 
-## Up Next (Phase 3 & 4 Unblocked Queue)
-- [ ] **JM-304** (`P2`, `Mobile (UI)`): Computed, Recoded & Filter Variable Editors — *Deps: `JM-303` (`Done`)* — [[tasks/phases/phase-3-kmp-datagrid-editor]]
-- [ ] **JM-402** (`P0`, `Mobile (UI)`): Compose Analysis Controls & Variable Assignment UI — *Deps: `JM-303` (`Done`), `JM-401` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
-- [ ] **JM-403** (`P0`, `Mobile (UI)`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax) — *Deps: `JM-202` (`Done`)* — [[tasks/phases/phase-4-yaml-forms-results]]
+## Up Next (Phase 5 Unblocked Queue)
+- [ ] **JM-502** (`P0`, `Backend / QA`): Server Memory, Engine Limit & Concurrency Soak Testing — *Deps: `JM-103` (`Done`), `JM-104` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]]
+- [ ] **JM-503** (`P0`, `QA (@Yuihirawasa) / Mobile`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass — *Deps: `JM-302` (`Done`), `JM-404` (`Done`), `JM-501` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]]
 
 ## Todo by Phase
 
@@ -45,17 +44,17 @@
 - [x] **JM-301** (`P0`, deps: `JM-202`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) — `Done`
 - [x] **JM-302** (`P0`, deps: `JM-301`): Touch & S-Pen Cell Editing, Selection & Undo/Redo — `Done`
 - [x] **JM-303** (`P1`, deps: `JM-301`): Variable & Measure-Type Editor UI — `Done`
-- [ ] **JM-304** (`P2`, deps: `JM-303`): Computed, Recoded & Filter Variable Editors
+- [x] **JM-304** (`P2`, deps: `JM-303`): Computed, Recoded & Filter Variable Editors — `Done`
 
 ### Phase 4 — YAML-to-Compose Forms & Results Viewer (`2027-01-25` -> `2027-03-01`)
 - [x] **JM-401** (`P0`, deps: `JM-105`): Gradle YAML-to-Kotlin Codegen (`*.a.yaml` + `*.u.yaml` + `i18n`) — `Done`
-- [ ] **JM-402** (`P0`, deps: `JM-303, JM-401`): Compose Analysis Controls & Variable Assignment UI
-- [ ] **JM-403** (`P0`, deps: `JM-202`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax)
-- [ ] **JM-404** (`P1`, deps: `JM-403`): Plot Rendering (`ResultsImage`/`ResultsSvg`) & Sandboxed HTML Fallback
-- [ ] **JM-405** (`P2`, deps: `JM-402`): Custom-JS `.jmo` Module Guard / WebView Fallback
+- [x] **JM-402** (`P0`, deps: `JM-303, JM-401`): Compose Analysis Controls & Variable Assignment UI — `Done`
+- [x] **JM-403** (`P0`, deps: `JM-202`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax) — `Done`
+- [x] **JM-404** (`P1`, deps: `JM-403`): Plot Rendering (`ResultsImage`/`ResultsSvg`) & Sandboxed HTML Fallback — `Done`
+- [x] **JM-405** (`P2`, deps: `JM-402`): Custom-JS `.jmo` Module Guard / WebView Fallback — `Done`
 
 ### Phase 5 — Offline Queue, Hardening & Tab S10 Lite QA (`2027-02-22` -> `2027-03-22`)
-- [ ] **JM-501** (`P1`, deps: `JM-203, JM-204, JM-403`): Offline Cached `.omv` Viewer & Reconnect Sync Banner
+- [x] **JM-501** (`P1`, deps: `JM-203, JM-204, JM-403`): Offline Cached `.omv` Viewer & Reconnect Sync Banner — `Done`
 - [ ] **JM-502** (`P0`, deps: `JM-103, JM-104`): Server Memory, Engine Limit & Concurrency Soak Testing
 - [ ] **JM-503** (`P0`, deps: `JM-302, JM-404, JM-501`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass (`@Yuihirawasa`)
 - [ ] **JM-504** (`P0`, deps: `JM-403, JM-502`): Cross-Stack Numerical & Visual Parity Verification (`@Yuihirawasa`)
@@ -76,7 +75,13 @@
 - [x] **JM-301** (`P0`): Virtualized Compose Spreadsheet Grid (`DataSetRR` Windowing) (`2026-12-17` — `DataSetGridModels.kt`, `DataSetGridStore.kt` [`64x16` LRU max 48 tiles, column-major decoding, SPSS level labels, `rowNums`/`rowIndices`/`rowCountExFiltered`], `JamoviDataGrid.kt`; verified `21/21` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `len > 20` `60 -> 28` filter, `19/19` `:shared:testDebugUnitTest`, `13M` APK)
 - [x] **JM-302** (`P0`): Touch & S-Pen Cell Editing, Selection & Undo/Redo (`2026-12-17` — `GridSelectionRange`, row/col header selection, long-press / Range chip, `parseCellValueForColumn`, inline editor & factor level chips, TSV clipboard Copy/Paste [`incCBData`], `clearRange`, keyboard shortcuts, server-synced `UNDO`/`REDO` `changesCount`/`changesPosition` parity; verified `23/23` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `medium -> high` / paste / clear / 4x `UNDO` / `REDO`, `21/21` `:shared:testDebugUnitTest`, `13M` APK)
 - [x] **JM-303** (`P1`): Variable & Measure-Type Editor UI (`2026-12-17` — `VariableEditorSheet.kt`, `VariableUpdateRequest`, `normalizeMissingValueRule`, `validateVariableUpdate`, `modifyVariable` two-step DMType+levels `SET`, `insertDataVariable`, `deleteVariable`, header double-tap & toolbar `Variable` button; verified `25/25` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `dose` Nominal->Continuous + auto-recomputed `jmv::descriptives` analysis `304`, `trial_arm` insert/pin/delete, `23/23` `:shared:testDebugUnitTest`, `13M` APK)
+- [x] **JM-304** (`P2`): Computed, Recoded & Filter Variable Editors (`2026-12-30` — `JamoviFormulaModels.kt` [61+ server functions, `LOG()`->`LN()` lowering, `encodeTransformFormula`/`decodeTransformFormula`], `DataSetGridStore.kt` [`upsertComputedVariable`, `upsertRecodedVariable` 2-step `CREATE`+`UPDATE` & custom rename, `upsertFilterRule`, `resolveColumnInsertIndexLocked`, `GridTile.isFullyLoaded()`], `DerivedVariableEditorsSheet.kt`; verified `33/33` `:shared:testDebugUnitTest`, `38/38` `:shared:jvmTest` incl. live Docker `Tooth Growth.sav` `LOG(len)`, `BOXCOX(len)`, dependent `jmv::descriptives` recompute, `NON_EXISTENT_FN` `formulaMessage`, `RECODED` band, `FILTER` `60->29`, `14M` APK)
 - [x] **JM-401** (`P0`): Gradle YAML-to-Kotlin Codegen (`*.a.yaml` + `*.u.yaml` + `i18n`) (`2026-12-23` — `mobile/build-logic` `org.jamovi.mobile.yamlcodegen`, `JamoviPoParser`, `AnalysisOptionsCodec` [`optionspb.ts` parity], `AnalysisSpecModels`, `JamoviGeneratedCatalog`; verified `28` `jmv` + `6` `scatr` = `34` specs + `.po` i18n, `28/28` `:shared:jvmTest` incl. live Docker `jmv::ttestIS` `Tooth Growth.sav`, `25/25` `:shared:testDebugUnitTest`, `14M` APK)
+- [x] **JM-402** (`P0`): Compose Analysis Controls & Variable Assignment UI (`2026-12-30` — `AnalysisFormEngine.kt` [`EnableExpressionEvaluator`, `VariableFilterHelper`, `AnalysisOptionSynchronizer`], `AnalysisSessionStore.kt`, `JamoviAnalysisFormPanel.kt`, `JamoviWorkspaceState.kt`; verified `33/33` `:shared:testDebugUnitTest` & `38/38` `:shared:jvmTest` incl. live Docker `ttestIS`, `anovaOneW`, `anovaRM`, `linReg`, and `cfa`, `14M` APK)
+- [x] **JM-403** (`P0`): Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax) (`2026-12-30` — `ResultsHydrationEngine.kt` [`JamoviResultsFormatter`, `ApaReferenceRegistry`, `ResultsTableHydrator` w/ multi-row `superTitle` & `[...]` column folding], `JamoviResultsView.kt`; verified `33/33` `:shared:testDebugUnitTest` & `38/38` `:shared:jvmTest` incl. live R tables/footnotes/R syntax/APA citations, `14M` APK)
+- [x] **JM-404** (`P1`): Plot Rendering (`ResultsImage`/`ResultsSvg`) & Sandboxed HTML Fallback (`2026-12-30` — `JamoviHttpClient.fetchAnalysisResource`, `ResultsResourceRepository`, `SanitizedHtmlBuilder`, `PlatformPlotViews` [`BitmapFactory` + locked-down JS-disabled/network-blocked `WebView`], `ResultsPlotCard` zoom/pan/export & `MainActivity` SAF binary export; verified `36/36` `:shared:testDebugUnitTest`, `42/42` `:shared:jvmTest` incl. live Docker `scatr::scat` PNG fetch over HTTPS `/results/.../res/...`, and `:composeApp:assembleDebug` `14M` APK)
+- [x] **JM-405** (`P2`): Custom-JS `.jmo` Module Guard / WebView Fallback (`2026-12-30` — `ModuleCompatibilityChecker`, `JamoviComsClient.requestSettings`, `AnalysisSessionStore.openExternalModuleAnalysis`, `CustomJsModuleGuardCard`; verified `33/33` `:shared:testDebugUnitTest` & `38/38` `:shared:jvmTest` w/ `gamlj3::gamljMixed` fallback URL & non-crashing Compose state, `14M` APK)
+- [x] **JM-501** (`P1`): Offline Cached `.omv` Viewer & Reconnect Sync Banner (`2026-12-30` — `readZipEntries`, `OmvArchiveReader` [`metadata.json`, `xdata.json` labels, `data.bin` column-major `<d`/`<i`, `strings.bin` ID offsets, `<analysis>/analysis`, `<analysis>/resources/`], `OfflineSyncQueueManager`, offline tile hydration & optimistic queueing in `DataSetGridStore`/`AnalysisSessionStore`, reconnect replay & persistent offline banner/dialog in `JamoviWorkspaceState`/`App`; verified `36/36` `:shared:testDebugUnitTest`, `42/42` `:shared:jvmTest` incl. live Docker `.omv` export -> offline open -> edit queue -> reconnect replay, and `14M` APK)
 
 ---
 

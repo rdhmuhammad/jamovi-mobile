@@ -61,6 +61,9 @@ class JamoviHttpClient(
         isLenient = true
     }
 
+    @kotlin.concurrent.Volatile
+    private var cachedResultsRootPrefix: String? = null
+
     suspend fun fetchVersion(): String {
         val response = httpClient.get(config.endpointUrl("/version"))
         ensureSuccess(response)
@@ -80,7 +83,21 @@ class JamoviHttpClient(
         }
         val rootObj = json.parseToJsonElement(raw.substring(jsonStart, jsonEnd + 1)).jsonObject
         val rootsArray = rootObj["client"]?.jsonObject?.get("roots")?.jsonArray ?: return emptyList()
-        return rootsArray.map { it.jsonPrimitive.content }
+        val roots = rootsArray.map { it.jsonPrimitive.content }
+        cachedResultsRootPrefix = deriveResultsRootPrefix(roots)
+        return roots
+    }
+
+    fun deriveResultsRootPrefix(roots: List<String>): String {
+        val resultsRoot = roots.getOrNull(2)?.trim().orEmpty()
+        if (resultsRoot.isBlank()) return ""
+        val withoutScheme = resultsRoot.substringAfter("://", resultsRoot)
+        val slashIdx = withoutScheme.indexOf('/')
+        return if (slashIdx >= 0) {
+            "/" + withoutScheme.substring(slashIdx + 1).trim('/').takeIf { it.isNotEmpty() }.orEmpty()
+        } else {
+            ""
+        }
     }
 
     suspend fun listDatasets(): List<DatasetSummary> {
@@ -280,6 +297,71 @@ class JamoviHttpClient(
         }
         ensureSuccess(response)
         return response.bodyAsBytes()
+    }
+
+    /**
+     * Fetches server-rendered plot or analysis resource bytes (`/{results_root}/{instance_id}/{analysis_id}/res/{resource_id}`),
+     * automatically resolving Caddy/Jamovi `/results` subapp prefix via `/config.js` (`JM-404`).
+     */
+    suspend fun fetchAnalysisResource(
+        instanceId: String,
+        analysisId: Int,
+        resourcePath: String,
+        explicitResultsPrefix: String? = null,
+    ): FetchedAnalysisResource {
+        val prefix = explicitResultsPrefix
+            ?: cachedResultsRootPrefix
+            ?: runCatching { fetchConfigRoots() }.map { cachedResultsRootPrefix }.getOrNull()
+            ?: "/results"
+
+        val encodedPath = resourcePath.trimStart('/')
+            .split('/')
+            .filter { it.isNotEmpty() }
+            .joinToString("/") { segment -> encodeURLPathSegment(segment) }
+
+        val normalizedPrefix = prefix.trimEnd('/')
+        val primaryRoute = if (normalizedPrefix.isEmpty()) {
+            "/$instanceId/$analysisId/res/$encodedPath"
+        } else {
+            "$normalizedPrefix/$instanceId/$analysisId/res/$encodedPath"
+        }
+
+        val response = httpClient.get(config.endpointUrl(primaryRoute)) {
+            attachAuth()
+        }
+        if (response.status == HttpStatusCode.NotFound && normalizedPrefix.isNotEmpty()) {
+            val fallbackResponse = httpClient.get(config.endpointUrl("/$instanceId/$analysisId/res/$encodedPath")) {
+                attachAuth()
+            }
+            if (fallbackResponse.status.isSuccess()) {
+                val ct = fallbackResponse.headers[HttpHeaders.ContentType] ?: "application/octet-stream"
+                return FetchedAnalysisResource(resourcePath, ct, fallbackResponse.bodyAsBytes())
+            }
+        }
+        ensureSuccess(response)
+        val ct = response.headers[HttpHeaders.ContentType] ?: "application/octet-stream"
+        return FetchedAnalysisResource(resourcePath, ct, response.bodyAsBytes())
+    }
+
+    private fun encodeURLPathSegment(segment: String): String {
+        val utf8 = segment.encodeToByteArray()
+        return buildString(utf8.size * 2) {
+            for (b in utf8) {
+                val c = b.toInt() and 0xFF
+                val isUnreserved = (c in 'a'.code..'z'.code) ||
+                    (c in 'A'.code..'Z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code || c == '_'.code || c == '.'.code || c == '~'.code
+                if (isUnreserved) {
+                    append(c.toChar())
+                } else {
+                    append('%')
+                    val hi = (c ushr 4).toString(16).uppercase()
+                    val lo = (c and 0x0F).toString(16).uppercase()
+                    append(hi).append(lo)
+                }
+            }
+        }
     }
 
     suspend fun fetchModuleDescriptor(moduleName: String): ModuleDescriptor {

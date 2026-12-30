@@ -2,26 +2,26 @@
 
 **Summary**: Program-level view of the Jamovi Mobile (HTTPS Dedicated Server + KMP Client) roadmap, ongoing backlog status, risks, and minimum 1-user server specifications.
 **Sources**: `[[decisions/adr-001-https-server-offload-kmp]]`, `[[concepts/jamovi-server-protocol]]`, `[[tasks/backlog]]`, Docker Hub `jamovi/jamovi:28.0` / `2.7.4` tags (`2026-12-10`).
-**Last updated**: 2026-12-17
+**Last updated**: 2026-12-30
 
 ---
 
 ## 1. Program Status Snapshot
 
 - **Architecture**: Reused Linux `jamovi/jamovi` statistical server over HTTPS/WSS + KMP Compose Multiplatform tablet client (`[[decisions/adr-001-https-server-offload-kmp]]`).
-- **Overall Progress**: `13 / 22` tasks `Done` (`59%`: Phase 1 `5/5` + Phase 2 `4/4` + Phase 3 `3/4` + Phase 4 `1/5` [`JM-401`] complete; public domain ACME TLS deferred to production setup).
+- **Overall Progress**: `19 / 22` tasks `Done` (`86%`: Phase 1 `5/5` + Phase 2 `4/4` + Phase 3 `4/4` + Phase 4 `5/5` + Phase 5 `1/4` [`JM-501`] complete; public domain ACME TLS deferred to production setup).
 - **Estimated Delivery Window**: ~14 weeks (`2026-12-14` to `2027-03-22`), Inference assuming 2 full-time engineers with AI coding assistance.
 
 | Phase | Target Window (Inference) | Tasks (Done / Total) | Status | Critical Gate / Blocker |
 | :--- | :--- | :---: | :--- | :--- |
 | Phase 1: Server HTTPS Gateway & Protobuf | `2026-12-14` -> `2027-01-04` | `5 / 5` | `Done` | Verified on Linux Docker (`82/82` `pytest`, Caddy `tls internal` HTTPS/WSS, `.sav`/`.omv` persistence); public domain ACME TLS deferred to production setup |
 | Phase 2: KMP Network Core & `.omv` Cache | `2026-12-28` -> `2027-01-25` | `4 / 4` | `Done` | Verified (`17/17` `:shared:jvmTest`, `16/16` `:shared:testDebugUnitTest`, `:composeApp:assembleDebug`, live Docker `Phase2LiveServerIntegrationTest`) |
-| Phase 3: Compose Data Grid & Var Editor | `2027-01-11` -> `2027-02-15` | `3 / 4` | `In Progress (`JM-304` Ready)` | `JM-301`..`JM-303` verified (`25/25` `:shared:jvmTest` w/ live `Tooth Growth.sav`, `23/23` `:shared:testDebugUnitTest`, `13M` APK) |
-| Phase 4: YAML Forms & Results Viewer | `2027-01-25` -> `2027-03-01` | `1 / 5` | `In Progress (`JM-402`, `JM-403` Ready)` | `JM-401` verified (`34` specs + `optionspb.ts` parity + live Docker `jmv::ttestIS`; `28/28` `:shared:jvmTest`, `25/25` `:shared:testDebugUnitTest`, `14M` APK); confirm `.src.js` scope (`JM-405`) |
-| Phase 5: Offline Queue, Hardening & QA | `2027-02-22` -> `2027-03-22` | `0 / 4` | `Pending` | Needs `JM-502` heavy-model soak testing and Tab S10 Lite hardware QA |
+| Phase 3: Compose Data Grid & Var Editor | `2027-01-11` -> `2027-02-15` | `4 / 4` | `Done` | Verified (`JM-301`..`JM-304`, `38/38` `:shared:jvmTest` w/ live `Tooth Growth.sav`, `33/33` `:shared:testDebugUnitTest`, `14M` APK) |
+| Phase 4: YAML Forms & Results Viewer | `2027-01-25` -> `2027-03-01` | `5 / 5` | `Done` | `JM-401`..`JM-405` verified (`42/42` `:shared:jvmTest` w/ live R models, `scatr::scat` HTTPS PNG plots & `.jmo` guard, `36/36` `:shared:testDebugUnitTest`, `14M` APK) |
+| Phase 5: Offline Queue, Hardening & QA | `2027-02-22` -> `2027-03-22` | `1 / 4` | `In Progress (`JM-502` / `JM-503` Next)` | `JM-501` verified (`42/42` `:shared:jvmTest` live `.omv` offline parse + reconnect edit replay); needs `JM-502` soak test & Tab S10 Lite hardware QA (`JM-503`/`JM-504`) |
 
 ## 2. Ongoing Backlog Watchlist (Next Actions)
-- **Start next (`Up Next`)**: `JM-402` (Compose Analysis Controls & Variable Assignment UI), `JM-403` (Native Compose `ResultsView`), and `JM-304` (Computed/Recoded/Filter Variable Editors).
+- **Up Next (All Dependencies Done)**: `JM-502` (Server Memory, Engine Limit & Concurrency Soak Testing) and `JM-503` (Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass).
 - **Production deployment follow-ups (deferred per user instruction)**:
   1. Set `JAMOVI_PUBLIC_HOST=<domain>` and `JAMOVI_TLS_MODE=<email>` on the production host for public ACME TLS (`JM-101` production cutover).
   2. Confirm production user count (`1 user` personal vs multi-user classroom) & `JAMOVI_MAX_SESSIONS` sizing on target VM.

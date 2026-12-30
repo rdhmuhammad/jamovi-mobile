@@ -1,19 +1,19 @@
-﻿# Phase 5 Backlog: Offline Queue, Server Hardening & Tab S10 Lite QA
+# Phase 5 Backlog: Offline Queue, Server Hardening & Tab S10 Lite QA
 
 **Summary**: Add offline viewing/edit queueing, soak-test server limits, package the sideloaded `targetSdk 35+` APK, and complete Galaxy Tab S10 Lite QA (`2027-02-22` to `2027-03-22`).
 **Sources**: `server/jamovi/server/permissions.py`, `engine.py`, `__main__.py`, `jmv/tests/testthat/` (`2026-12-10`).
-**Last updated**: 2026-12-10
+**Last updated**: 2026-12-30
 
 ---
 
 ## Tasks
 
 ### `JM-501` — Offline Cached `.omv` Viewer & Reconnect Sync Banner
-- **Status**: `Todo` | **Priority**: `P1` | **Owner**: `Mobile (KMP)` | **Dependencies**: `JM-203`, `JM-204`, `JM-403`
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P1` | **Owner**: `Mobile (KMP)` | **Dependencies**: `JM-203` (`Done`), `JM-204` (`Done`), `JM-403` (`Done`)
 - **Scope**: Allow opening previously synced `.omv` snapshots and viewing cached tables/plots offline, showing a clear "Offline: edits queued / analyses require server connection" banner until HTTPS/WSS returns.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../offline/`
+- **Likely files**: [`PlatformFileStorage.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/files/PlatformFileStorage.kt) (`readZipEntries`), [`SessionCacheStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/files/SessionCacheStore.kt), [`OmvArchiveReader.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/offline/OmvArchiveReader.kt), [`OfflineSyncQueue.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/offline/OfflineSyncQueue.kt), [`DataSetGridStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/datagrid/DataSetGridStore.kt), [`AnalysisSessionStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisSessionStore.kt), [`JamoviWorkspaceState.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/JamoviWorkspaceState.kt), [`App.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/App.kt)
 - **Acceptance Criteria**:
-  1. Enabling airplane mode still allows browsing recently opened datasets and results without crashes, and reconnects cleanly when Wi-Fi resumes.
+  1. Enabling airplane mode still allows browsing recently opened datasets and results without crashes, and reconnects cleanly when Wi-Fi resumes. — *Verified via [`OmvOfflineAndQueueTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/offline/OmvOfflineAndQueueTest.kt) (`36/36` `:shared:testDebugUnitTest`), [`Phase5LiveOfflineAndPlotIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase5LiveOfflineAndPlotIntegrationTest.kt) exporting live `Tooth Growth.sav` `.omv`, disconnecting, opening offline (`4.20`, `Vitamin C`, plot PNG, cached `scatr::scat` results), queuing edit `99.5`, and replaying cleanly after reconnect (`42/42` `:shared:jvmTest`), plus `:composeApp:assembleDebug` (`14M` APK).*
 
 ### `JM-502` — Server Memory, Engine Limit & Concurrency Soak Testing
 - **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Backend / QA` | **Dependencies**: `JM-103`, `JM-104`

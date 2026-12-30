@@ -8,6 +8,8 @@ import jamovi.coms.InfoRequest
 import jamovi.coms.InfoResponse
 import jamovi.coms.InstanceRequest
 import jamovi.coms.InstanceResponse
+import jamovi.coms.SettingsRequest
+import jamovi.coms.SettingsResponse
 import jamovi.coms.Status
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -243,6 +245,19 @@ class JamoviComsClient(
         timeoutMs: Long = 5_000L,
     ): InfoResponse = requestInfo(instanceId = instanceId, timeoutMs = timeoutMs)
 
+    suspend fun requestSettings(
+        instanceId: String,
+        timeoutMs: Long = defaultRequestTimeoutMs,
+    ): SettingsResponse {
+        val reply = sendRaw(
+            instanceId = instanceId,
+            payloadType = PAYLOAD_SETTINGS_REQUEST,
+            payload = SettingsRequest.ADAPTER.encode(SettingsRequest()),
+            timeoutMs = timeoutMs,
+        )
+        return SettingsResponse.ADAPTER.decode(reply.payload)
+    }
+
     suspend fun sendDataSetRR(
         instanceId: String,
         request: DataSetRR,
@@ -403,6 +418,7 @@ class JamoviComsClient(
     companion object {
         const val PAYLOAD_INSTANCE_REQUEST = "InstanceRequest"
         const val PAYLOAD_INFO_REQUEST = "InfoRequest"
+        const val PAYLOAD_SETTINGS_REQUEST = "SettingsRequest"
         const val PAYLOAD_DATASET_RR = "DataSetRR"
         const val PAYLOAD_ANALYSIS_REQUEST = "AnalysisRequest"
         const val PAYLOAD_ANALYSIS_RESPONSE = "AnalysisResponse"

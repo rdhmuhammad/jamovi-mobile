@@ -133,6 +133,7 @@ data class GridColumnMeta(
     val levelsByValue: Map<Int, VariableLevel> = emptyMap(),
     val missingValues: List<String> = emptyList(),
     val formula: String = "",
+    val formulaMessage: String = "",
     val importName: String = "",
     val transform: Int = 0,
     val parentId: Int = 0,
@@ -142,6 +143,9 @@ data class GridColumnMeta(
             columnType == ColumnType.RECODED ||
             columnType == ColumnType.FILTER ||
             columnType == ColumnType.OUTPUT
+
+    val hasFormulaError: Boolean
+        get() = formulaMessage.isNotBlank()
 }
 
 data class VariableUpdateRequest(
@@ -214,6 +218,8 @@ data class DataGridSnapshotState(
     val rowCountExFiltered: Int = 0,
     val filtersVisible: Boolean = true,
     val visibleColumns: List<GridColumnMeta> = emptyList(),
+    val allColumns: List<GridColumnMeta> = emptyList(),
+    val transforms: List<GridTransformMeta> = emptyList(),
     val changesCount: Int = 0,
     val changesPosition: Int = -1,
     val selection: GridSelectionRange? = null,
@@ -226,6 +232,12 @@ data class DataGridSnapshotState(
 ) {
     val canUndo: Boolean get() = changesPosition > 0
     val canRedo: Boolean get() = changesPosition < (changesCount - 1)
+    val filterColumns: List<GridColumnMeta>
+        get() = allColumns.filter { it.columnType == ColumnType.FILTER }
+    val activeFilterCount: Int
+        get() = allColumns.count { it.columnType == ColumnType.FILTER && it.active }
+    val dataAndDerivedColumns: List<GridColumnMeta>
+        get() = (allColumns.ifEmpty { visibleColumns }).filter { it.columnType != ColumnType.FILTER && !it.hidden }
 }
 
 fun parseFiniteDoubleOrNull(raw: String): Double? {

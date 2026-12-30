@@ -11,3 +11,5 @@ expect fun platformFileSystem(): FileSystem
 expect fun defaultPlatformCacheRoot(appNamespace: String = "jamovi-mobile"): Path
 
 expect fun currentEpochMillis(): Long
+
+expect fun readZipEntries(bytes: ByteArray): Map<String, ByteArray>

@@ -46,8 +46,13 @@ interface SessionCacheStore {
     suspend fun loadLatestSnapshot(): CachedOmvSnapshot?
     suspend fun loadSnapshotForInstance(instanceId: String): CachedOmvSnapshot?
     suspend fun loadLatestMetadata(): CachedSessionMetadata?
+    suspend fun listAllSnapshots(): List<CachedSessionMetadata>
     suspend fun saveAnalysisResponse(instanceId: String, response: AnalysisResponse)
     suspend fun loadAnalysisResponses(instanceId: String): List<AnalysisResponse>
+    suspend fun saveAnalysisResource(instanceId: String, resourcePath: String, bytes: ByteArray)
+    suspend fun loadAnalysisResource(instanceId: String, resourcePath: String): ByteArray?
+    suspend fun saveOfflineEditQueueJson(snapshotKey: String, queueJson: String)
+    suspend fun loadOfflineEditQueueJson(snapshotKey: String): String?
     suspend fun saveModuleDescriptor(moduleName: String, descriptor: ModuleDescriptor)
     suspend fun loadModuleDescriptor(moduleName: String): ModuleDescriptor?
     suspend fun saveI18nCatalog(cacheKey: String, catalog: I18nCatalog)
@@ -77,6 +82,16 @@ class FileBackedSessionCacheStore(
     private fun analysesDir(instanceId: String): Path = snapshotDir(instanceId) / "analyses"
     private fun analysisFilePath(instanceId: String, analysisId: Int): Path =
         analysesDir(instanceId) / "analysis_$analysisId.pb"
+    private fun resourcesDir(instanceId: String): Path = snapshotDir(instanceId) / "resources"
+    private fun resourceFilePath(instanceId: String, resourcePath: String): Path {
+        val clean = resourcePath.trim().trimStart('/')
+            .replace("..", "_")
+            .replace('\\', '/')
+        val encodedName = sanitizeSegment(clean.replace('/', '~'))
+        return resourcesDir(instanceId) / encodedName
+    }
+    private fun offlineQueuePath(snapshotKey: String): Path =
+        snapshotDir(snapshotKey) / "offline_queue.json"
     private fun moduleFilePath(moduleName: String): Path =
         rootDir / "modules" / "${sanitizeSegment(moduleName)}.json"
     private fun i18nFilePath(cacheKey: String): Path =
@@ -168,6 +183,53 @@ class FileBackedSessionCacheStore(
     override suspend fun loadLatestMetadata(): CachedSessionMetadata? {
         return mutex.withLock {
             readMetaLocked(latestMetadataPath())
+        }
+    }
+
+    override suspend fun listAllSnapshots(): List<CachedSessionMetadata> {
+        return mutex.withLock {
+            val snapshotsRoot = rootDir / "snapshots"
+            if (!fileSystem.exists(snapshotsRoot)) return@withLock emptyList()
+            fileSystem.list(snapshotsRoot).mapNotNull { dir ->
+                val meta = readMetaLocked(dir / "metadata.json") ?: return@mapNotNull null
+                if (fileSystem.exists(dir / "session.omv")) meta else null
+            }.sortedByDescending { it.updatedAtEpochMs }
+        }
+    }
+
+    override suspend fun saveAnalysisResource(instanceId: String, resourcePath: String, bytes: ByteArray) {
+        mutex.withLock {
+            val target = resourceFilePath(instanceId, resourcePath)
+            fileSystem.createDirectories(target.parent!!)
+            fileSystem.write(target) {
+                write(bytes)
+            }
+        }
+    }
+
+    override suspend fun loadAnalysisResource(instanceId: String, resourcePath: String): ByteArray? {
+        return mutex.withLock {
+            val target = resourceFilePath(instanceId, resourcePath)
+            if (!fileSystem.exists(target)) return@withLock null
+            runCatching { fileSystem.read(target) { readByteArray() } }.getOrNull()
+        }
+    }
+
+    override suspend fun saveOfflineEditQueueJson(snapshotKey: String, queueJson: String) {
+        mutex.withLock {
+            val target = offlineQueuePath(snapshotKey)
+            fileSystem.createDirectories(target.parent!!)
+            fileSystem.write(target) {
+                writeUtf8(queueJson)
+            }
+        }
+    }
+
+    override suspend fun loadOfflineEditQueueJson(snapshotKey: String): String? {
+        return mutex.withLock {
+            val target = offlineQueuePath(snapshotKey)
+            if (!fileSystem.exists(target)) return@withLock null
+            runCatching { fileSystem.read(target) { readUtf8() } }.getOrNull()
         }
     }
 

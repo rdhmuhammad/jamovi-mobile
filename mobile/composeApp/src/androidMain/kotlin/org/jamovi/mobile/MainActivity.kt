@@ -57,6 +57,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val createBinaryLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+            ) { uri ->
+                val pending = workspaceController.consumePendingBinaryExport()
+                if (uri != null && pending != null) {
+                    runCatching {
+                        AndroidSafDocumentBridge.writeDocument(context.contentResolver, uri, pending.bytes)
+                    }.onSuccess {
+                        workspaceController.reportStatus("Exported ${pending.fileName} to tablet storage")
+                    }.onFailure { err ->
+                        workspaceController.reportStatus("Resource export failed: ${err.message}")
+                    }
+                }
+            }
+
             DisposableEffect(this, workspaceController) {
                 val unregister = registerAndroidSessionObservers(
                     context = context,
@@ -76,6 +91,11 @@ class MainActivity : ComponentActivity() {
                 onExportOmvClick = {
                     workspaceController.prepareOmvExport { suggestedName ->
                         createOmvLauncher.launch(suggestedName)
+                    }
+                },
+                onExportResourceClick = { fileName, bytes ->
+                    workspaceController.prepareBinaryExport(fileName, bytes) { suggestedName, _ ->
+                        createBinaryLauncher.launch(suggestedName)
                     }
                 },
             )

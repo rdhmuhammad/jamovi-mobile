@@ -76,6 +76,8 @@ import org.jamovi.mobile.shared.datagrid.GridColumnMeta
 import org.jamovi.mobile.shared.datagrid.GridSelectionRange
 import org.jamovi.mobile.shared.datagrid.GridViewport
 import org.jamovi.mobile.shared.datagrid.computeVisibleColumnWindow
+import org.jamovi.mobile.ui.variables.DerivedEditorTab
+import org.jamovi.mobile.ui.variables.DerivedVariableEditorsSheet
 import org.jamovi.mobile.ui.variables.VariableEditorSheet
 import kotlin.math.max
 import kotlin.math.min
@@ -84,12 +86,17 @@ private val ROW_HEADER_WIDTH = 58.dp
 private val HEADER_HEIGHT = 46.dp
 private val ROW_HEIGHT = 36.dp
 
+private data class DerivedEditorLaunch(
+    val tab: DerivedEditorTab,
+    val columnId: Int? = null,
+)
+
 /**
- * 2D virtualized tablet spreadsheet grid (`JM-301` + `JM-302` + `JM-303`) synced with `DataSetGridStore`.
+ * 2D virtualized tablet spreadsheet grid (`JM-301`..`JM-304`) synced with `DataSetGridStore`.
  *
- * Supports touch & S-Pen cell focus, multi-cell range selection (tap + long-press / Range chip),
- * inline value & level editing (`DataSetRR` `SET`), clipboard TSV Copy/Paste, server-synced
- * `UNDO` / `REDO` tracking `changesCount` & `changesPosition`, and variable/measure-type drawer editing.
+ * Supports touch & S-Pen cell focus, multi-cell range selection, inline value & level editing,
+ * clipboard TSV Copy/Paste, server-synced `UNDO` / `REDO`, variable/measure-type drawer editing,
+ * and Computed (`fx`), Recoded (`Transform`), & Filter formula editors.
  */
 @Composable
 fun JamoviDataGrid(
@@ -98,6 +105,10 @@ fun JamoviDataGrid(
     modifier: Modifier = Modifier,
     onCellSelected: (displayRow: Int, displayCol: Int) -> Unit = { _, _ -> },
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    var derivedEditorLaunch by remember(state.instanceId) { mutableStateOf<DerivedEditorLaunch?>(null) }
+    var derivedFormulaError by remember(state.instanceId) { mutableStateOf<String?>(null) }
+
     val columns = state.visibleColumns
     if (state.totalRows <= 0 || columns.isEmpty()) {
         Box(
@@ -106,20 +117,49 @@ fun JamoviDataGrid(
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = if (state.instanceId.isBlank()) {
-                    "Open a .csv, .sav, or .omv file to view the spreadsheet."
-                } else {
-                    "No visible variables or rows in active filter."
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (state.instanceId.isBlank()) {
+                        "Open a .csv, .sav, or .omv file to view the spreadsheet."
+                    } else {
+                        "No visible variables or rows in active filter (${state.rowCountExFiltered}/${state.rawRowCount})."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.instanceId.isNotBlank() && state.filterColumns.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = {
+                            derivedFormulaError = null
+                            derivedEditorLaunch = DerivedEditorLaunch(DerivedEditorTab.FILTERS)
+                        },
+                    ) {
+                        Text("Manage Filters (${state.activeFilterCount} active)")
+                    }
+                }
+            }
+        }
+        val emptyLaunch = derivedEditorLaunch
+        if (emptyLaunch != null) {
+            DerivedVariableEditorsSheetHost(
+                state = state,
+                gridStore = gridStore,
+                launch = emptyLaunch,
+                afterDisplayCol = null,
+                formulaError = derivedFormulaError,
+                onFormulaError = { derivedFormulaError = it },
+                onDismiss = {
+                    derivedEditorLaunch = null
+                    derivedFormulaError = null
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         return
     }
 
-    val coroutineScope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val editorFocusRequester = remember { FocusRequester() }
@@ -271,6 +311,19 @@ fun JamoviDataGrid(
             onEditVariable = {
                 variableEditorColIndex = focusedCol ?: 0
             },
+            onOpenComputeRecode = {
+                derivedFormulaError = null
+                derivedEditorLaunch = when (focusedColMeta?.columnType) {
+                    ColumnType.COMPUTED -> DerivedEditorLaunch(DerivedEditorTab.COMPUTED, focusedColMeta.id)
+                    ColumnType.RECODED -> DerivedEditorLaunch(DerivedEditorTab.RECODED, focusedColMeta.id)
+                    else -> DerivedEditorLaunch(DerivedEditorTab.COMPUTED)
+                }
+            },
+            onOpenFilters = {
+                derivedFormulaError = null
+                val focusedFilterId = focusedColMeta?.takeIf { it.columnType == ColumnType.FILTER }?.id
+                derivedEditorLaunch = DerivedEditorLaunch(DerivedEditorTab.FILTERS, focusedFilterId)
+            },
         )
 
         if (!state.lastError.isNullOrBlank()) {
@@ -391,7 +444,21 @@ fun JamoviDataGrid(
                                         onDoubleClick = {
                                             gridStore.selectColumn(colIdx)
                                             rangeSelectMode = false
-                                            variableEditorColIndex = colIdx
+                                            when (col.columnType) {
+                                                ColumnType.COMPUTED -> {
+                                                    derivedFormulaError = null
+                                                    derivedEditorLaunch = DerivedEditorLaunch(DerivedEditorTab.COMPUTED, col.id)
+                                                }
+                                                ColumnType.RECODED -> {
+                                                    derivedFormulaError = null
+                                                    derivedEditorLaunch = DerivedEditorLaunch(DerivedEditorTab.RECODED, col.id)
+                                                }
+                                                ColumnType.FILTER -> {
+                                                    derivedFormulaError = null
+                                                    derivedEditorLaunch = DerivedEditorLaunch(DerivedEditorTab.FILTERS, col.id)
+                                                }
+                                                else -> variableEditorColIndex = colIdx
+                                            }
                                             onCellSelected(0, colIdx)
                                         },
                                     )
@@ -574,6 +641,108 @@ fun JamoviDataGrid(
             onDismiss = { variableEditorColIndex = null },
         )
     }
+
+    val activeDerivedLaunch = derivedEditorLaunch
+    if (activeDerivedLaunch != null) {
+        DerivedVariableEditorsSheetHost(
+            state = state,
+            gridStore = gridStore,
+            launch = activeDerivedLaunch,
+            afterDisplayCol = focusedCol,
+            formulaError = derivedFormulaError,
+            onFormulaError = { derivedFormulaError = it },
+            onDismiss = {
+                derivedEditorLaunch = null
+                derivedFormulaError = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun DerivedVariableEditorsSheetHost(
+    state: DataGridSnapshotState,
+    gridStore: DataSetGridStore,
+    launch: DerivedEditorLaunch,
+    afterDisplayCol: Int?,
+    formulaError: String?,
+    onFormulaError: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    DerivedVariableEditorsSheet(
+        state = state,
+        initialTab = launch.tab,
+        initialColumnId = launch.columnId,
+        afterDisplayCol = afterDisplayCol,
+        formulaErrorFeedback = formulaError,
+        onSubmitComputed = { req ->
+            coroutineScope.launch {
+                val res = gridStore.upsertComputedVariable(req)
+                res.fold(
+                    onSuccess = { outcome ->
+                        if (outcome.hasFormulaError) {
+                            onFormulaError(outcome.formulaError)
+                        } else {
+                            onFormulaError(null)
+                            onDismiss()
+                        }
+                    },
+                    onFailure = { err -> onFormulaError(err.message ?: "Computed variable failed") },
+                )
+            }
+        },
+        onSubmitRecoded = { req ->
+            coroutineScope.launch {
+                val res = gridStore.upsertRecodedVariable(req)
+                res.fold(
+                    onSuccess = { outcome ->
+                        if (outcome.hasFormulaError) {
+                            onFormulaError(outcome.formulaError)
+                        } else {
+                            onFormulaError(null)
+                            onDismiss()
+                        }
+                    },
+                    onFailure = { err -> onFormulaError(err.message ?: "Recoded variable failed") },
+                )
+            }
+        },
+        onSubmitFilter = { req ->
+            coroutineScope.launch {
+                val res = gridStore.upsertFilterRule(req)
+                res.fold(
+                    onSuccess = { outcome ->
+                        if (outcome.hasFormulaError) {
+                            onFormulaError(outcome.formulaError)
+                        } else {
+                            onFormulaError(null)
+                        }
+                    },
+                    onFailure = { err -> onFormulaError(err.message ?: "Filter update failed") },
+                )
+            }
+        },
+        onToggleFilterActive = { filterId, active ->
+            coroutineScope.launch {
+                gridStore.setFilterActive(filterId, active)
+            }
+        },
+        onToggleFiltersVisible = { visible ->
+            coroutineScope.launch {
+                gridStore.setFiltersVisible(visible)
+            }
+        },
+        onDeleteColumn = { colId ->
+            coroutineScope.launch {
+                val res = gridStore.deleteVariable(colId)
+                if (res.isSuccess && launch.columnId == colId) {
+                    onDismiss()
+                }
+            }
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
@@ -594,6 +763,8 @@ private fun GridEditToolbar(
     onCopy: () -> Unit,
     onPaste: () -> Unit,
     onEditVariable: () -> Unit,
+    onOpenComputeRecode: () -> Unit,
+    onOpenFilters: () -> Unit,
 ) {
     val columns = state.visibleColumns
     val selectionLabel = remember(selection, columns) {
@@ -683,6 +854,27 @@ private fun GridEditToolbar(
                     modifier = Modifier.height(34.dp),
                 ) {
                     Text("Variable", style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(
+                    onClick = onOpenComputeRecode,
+                    enabled = columns.isNotEmpty() && !state.isSyncing,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text("fx / Recode", style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(
+                    onClick = onOpenFilters,
+                    enabled = state.instanceId.isNotBlank() && !state.isSyncing,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    val filterLabel = if (state.activeFilterCount > 0) {
+                        "Filters (${state.activeFilterCount})"
+                    } else {
+                        "Filters"
+                    }
+                    Text(filterLabel, style = MaterialTheme.typography.labelMedium)
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -810,6 +1002,8 @@ private fun ColumnHeaderCell(
 ) {
     val badge = when {
         column.columnType == ColumnType.FILTER -> "F"
+        column.columnType == ColumnType.COMPUTED -> "fx"
+        column.columnType == ColumnType.RECODED -> "T"
         column.measureType == DataSetSchema.MeasureType.CONTINUOUS -> "C"
         column.measureType == DataSetSchema.MeasureType.ORDINAL -> "O"
         column.measureType == DataSetSchema.MeasureType.NOMINAL -> "N"
@@ -820,10 +1014,10 @@ private fun ColumnHeaderCell(
             .width(column.widthDp.dp)
             .fillMaxHeight()
             .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                when {
+                    column.hasFormulaError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
                 },
             )
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -836,13 +1030,21 @@ private fun ColumnHeaderCell(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            color = if (column.hasFormulaError) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer
+            },
             shape = MaterialTheme.shapes.extraSmall,
         ) {
             Text(
-                text = badge,
+                text = if (column.hasFormulaError) "⚠" else badge,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = if (column.hasFormulaError) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
             )
         }

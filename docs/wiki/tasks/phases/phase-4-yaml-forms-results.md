@@ -2,7 +2,7 @@
 
 **Summary**: Auto-generate native Compose option forms for all 28 `jmv` and 6 `plots` modules and render `AnalysisResponse` tables, plots, and notices (`2027-01-25` to `2027-03-01`).
 **Sources**: `jmv/jamovi/*.a.yaml`, `*.u.yaml`, `plots/jamovi/*.a.yaml`, `client/analysisui/main.ts`, `client/resultsview/create.ts`, `table.ts` (`2026-12-10`).
-**Last updated**: 2026-12-23
+**Last updated**: 2026-12-30
 
 ---
 
@@ -17,32 +17,32 @@
   2. Generated `AnalysisOptions` serialize to identical Protobuf payloads as `client/main/optionspb.ts`. — *Verified byte-for-byte in [`AnalysisYamlCodegenTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisYamlCodegenTest.kt) (incl. `arrayify` nested lists & maps) and end-to-end against live Docker R `jmv::ttestIS` on `Tooth Growth.sav` (`t≈1.915, df=58.0`) in [`Phase4LiveYamlCodegenIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase4LiveYamlCodegenIntegrationTest.kt) (`28/28` `:shared:jvmTest`).*
 
 ### `JM-402` — Compose Analysis Controls & Variable Assignment UI
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303` (`Done`), `JM-401` (`Done`)
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-303` (`Done`), `JM-401` (`Done`)
 - **Scope**: Implement Compose tablet controls matching `jamovi-compiler` schemas (`VariableSupplier`, `VariablesListBox`, `CheckBox`, `RadioButton`, `ComboBox`, `TextBox`, `CollapseBox`, `enable`/`filter` expressions) with touch + S-Pen ergonomics.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/analysis/`
+- **Likely files**: [`AnalysisFormEngine.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisFormEngine.kt), [`AnalysisSessionStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisSessionStore.kt), [`JamoviAnalysisFormPanel.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/analysis/JamoviAnalysisFormPanel.kt), [`JamoviWorkspaceState.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/JamoviWorkspaceState.kt)
 - **Acceptance Criteria**:
-  1. Independent Samples T-Test, One-Way ANOVA, Repeated Measures ANOVA, Linear Regression, and CFA options can be configured and trigger `AnalysisRequest` (`INIT`/`RUN`).
+  1. Independent Samples T-Test, One-Way ANOVA, Repeated Measures ANOVA, Linear Regression, and CFA options can be configured and trigger `AnalysisRequest` (`INIT`/`RUN`). — *Verified via [`AnalysisFormAndResultsHydrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisFormAndResultsHydrationTest.kt) (`33/33` `:shared:testDebugUnitTest`), [`Phase3And4LiveEndToEndIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3And4LiveEndToEndIntegrationTest.kt) executing all 5 benchmarked analyses against live Docker R 4.6 (`38/38` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`14M` APK).*
 
 ### `JM-403` — Native Compose `ResultsView` (Tables, Groups, Arrays, Notices, Syntax)
-- **Status**: `Todo` | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-202`
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P0` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-202` (`Done`)
 - **Scope**: Render `ResultsElement` Protobuf trees natively in Compose: `ResultsTable` (grouped headers, `Format` bitflags, footnotes, symbols, `sortKey`), `ResultsGroup`, `ResultsArray`, `ResultsNotice`, `ResultsText`, `ResultsSyntax` (R syntax), and `Reference` citations.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/results/`
+- **Likely files**: [`ResultsHydrationEngine.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/results/ResultsHydrationEngine.kt), [`JamoviResultsView.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/results/JamoviResultsView.kt)
 - **Acceptance Criteria**:
-  1. Tables with multi-row headers, `p`-value footnotes, and APA citations match desktop `client/resultsview/table.ts` semantics without horizontal overflow clipping on 1320x2112 portrait/landscape.
+  1. Tables with multi-row headers, `p`-value footnotes, and APA citations match desktop `client/resultsview/table.ts` semantics without horizontal overflow clipping on 1320x2112 portrait/landscape. — *Verified via [`AnalysisFormAndResultsHydrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisFormAndResultsHydrationTest.kt) (`33/33` `:shared:testDebugUnitTest`), live Docker R table/group/array/syntax/APA citation hydration in [`Phase3And4LiveEndToEndIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3And4LiveEndToEndIntegrationTest.kt) (`38/38` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`14M` APK).*
 
 ### `JM-404` — Plot Rendering (`ResultsImage`/`ResultsSvg`) & Sandboxed HTML Fallback
-- **Status**: `Todo` | **Priority**: `P1` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-403`
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P1` | **Owner**: `Mobile (UI)` | **Dependencies**: `JM-403` (`Done`)
 - **Scope**: Fetch and display server-rendered plot assets (`/{instance_id}/{analysis_id}/res/{resource_id}`) with pinch-zoom and image/SVG share export; wrap `ResultsHtml` and rich-text annotations in a restricted WebView panel.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/results/`
+- **Likely files**: [`ResultsResourceRepository.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/results/ResultsResourceRepository.kt) (`ResultsResourceRepository`, `SanitizedHtmlBuilder`), [`JamoviHttpClient.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/net/JamoviHttpClient.kt) (`fetchAnalysisResource`), [`PlatformPlotViews.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/results/PlatformPlotViews.kt), [`PlatformPlotViews.android.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/androidMain/kotlin/org/jamovi/mobile/ui/results/PlatformPlotViews.android.kt), [`JamoviResultsView.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/results/JamoviResultsView.kt) (`ResultsPlotCard`, `SandboxedHtmlCard`), [`MainActivity.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/androidMain/kotlin/org/jamovi/mobile/MainActivity.kt) (`createBinaryLauncher`)
 - **Acceptance Criteria**:
-  1. `plots` and `jmv` diagnostic plots load cleanly over authenticated HTTPS and export as PNG/SVG.
+  1. `plots` and `jmv` diagnostic plots load cleanly over authenticated HTTPS and export as PNG/SVG. — *Verified via [`ResultsResourceAndHtmlTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/results/ResultsResourceAndHtmlTest.kt) (`36/36` `:shared:testDebugUnitTest`), [`Phase5LiveOfflineAndPlotIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase5LiveOfflineAndPlotIntegrationTest.kt) fetching real `scatr::scat` PNG plot bytes over HTTPS `/results/.../res/...` from live Docker (`42/42` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`14M` APK).*
 
 ### `JM-405` — Custom-JS `.jmo` Module Guard / WebView Fallback
-- **Status**: `Todo` | **Priority**: `P2` | **Owner**: `Mobile (KMP)` | **Dependencies**: `JM-402`
+- **Status**: `Done` (`2026-12-30`) | **Priority**: `P2` | **Owner**: `Mobile (KMP)` | **Dependencies**: `JM-402` (`Done`)
 - **Scope**: Detect modules outside pure-YAML (`ui/*.src.js` executed via `new Function(...)` in `client/analysisui/main.ts`) and either render a clear fallback badge or load `analysisui.html` inside an authenticated WebView pane.
-- **Likely files**: `mobile/shared/src/commonMain/kotlin/.../ui/analysis/`
+- **Likely files**: [`AnalysisSessionStore.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/analysis/AnalysisSessionStore.kt) (`ModuleCompatibilityChecker`), [`JamoviComsClient.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonMain/kotlin/org/jamovi/mobile/shared/coms/JamoviComsClient.kt) (`requestSettings`), [`JamoviAnalysisFormPanel.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/composeApp/src/commonMain/kotlin/org/jamovi/mobile/ui/analysis/JamoviAnalysisFormPanel.kt) (`CustomJsModuleGuardCard`)
 - **Acceptance Criteria**:
-  1. Opening a third-party module with custom JS never crashes the Compose UI and either falls back cleanly or notifies the user.
+  1. Opening a third-party module with custom JS never crashes the Compose UI and either falls back cleanly or notifies the user. — *Verified via [`AnalysisFormAndResultsHydrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/commonTest/kotlin/org/jamovi/mobile/shared/analysis/AnalysisFormAndResultsHydrationTest.kt) (`guardsThirdPartyCustomJsModulesWithoutCrashing`, `33/33` `:shared:testDebugUnitTest`), [`Phase3And4LiveEndToEndIntegrationTest`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase3And4LiveEndToEndIntegrationTest.kt) (`38/38` `:shared:jvmTest`), and `:composeApp:assembleDebug` (`14M` APK).*
 
 ## Related pages
 - [[tasks/backlog]]

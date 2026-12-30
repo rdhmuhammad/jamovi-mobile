@@ -188,6 +188,27 @@ sealed interface PdfExportResult {
     ) : PdfExportResult
 }
 
+data class FetchedAnalysisResource(
+    val resourcePath: String,
+    val contentType: String,
+    val bytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is FetchedAnalysisResource &&
+                resourcePath == other.resourcePath &&
+                contentType == other.contentType &&
+                bytes.contentEquals(other.bytes)
+            )
+
+    override fun hashCode(): Int {
+        var r = resourcePath.hashCode()
+        r = 31 * r + contentType.hashCode()
+        r = 31 * r + bytes.contentHashCode()
+        return r
+    }
+}
+
 @Serializable
 data class OptionChoice(
     val name: String,
