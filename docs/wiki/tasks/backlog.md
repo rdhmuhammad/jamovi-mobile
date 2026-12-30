@@ -16,14 +16,14 @@
 ---
 
 ## In Progress (WIP)
-*(None — pull next unblocked `Up Next` task `JM-502` or `JM-503`)*
+*(None — remaining Phase 5 QA tasks run on physical Galaxy Tab S10 Lite)*
 
 ## In Review / QA
 *(None)*
 
-## Up Next (Phase 5 Unblocked Queue)
-- [ ] **JM-502** (`P0`, `Backend / QA`): Server Memory, Engine Limit & Concurrency Soak Testing — *Deps: `JM-103` (`Done`), `JM-104` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]]
-- [ ] **JM-503** (`P0`, `QA (@Yuihirawasa) / Mobile`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass — *Deps: `JM-302` (`Done`), `JM-404` (`Done`), `JM-501` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]]
+## Up Next (Phase 5 Unblocked Queue — Physical Device Required)
+- [ ] **JM-503** (`P0`, `QA (@Yuihirawasa) / Mobile`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass — *Deps: `JM-302` (`Done`), `JM-404` (`Done`), `JM-501` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]] (Hardware QA to run on physical device)
+- [ ] **JM-504** (`P0`, `QA (@Yuihirawasa) / Backend`): Cross-Stack Numerical & Visual Parity Verification — *Deps: `JM-403` (`Done`), `JM-502` (`Done`)* — [[tasks/phases/phase-5-offline-hardening-qa]] (Hardware QA to run on physical device)
 
 ## Todo by Phase
 
@@ -55,7 +55,7 @@
 
 ### Phase 5 — Offline Queue, Hardening & Tab S10 Lite QA (`2027-02-22` -> `2027-03-22`)
 - [x] **JM-501** (`P1`, deps: `JM-203, JM-204, JM-403`): Offline Cached `.omv` Viewer & Reconnect Sync Banner — `Done`
-- [ ] **JM-502** (`P0`, deps: `JM-103, JM-104`): Server Memory, Engine Limit & Concurrency Soak Testing
+- [x] **JM-502** (`P0`, deps: `JM-103, JM-104`): Server Memory, Engine Limit & Concurrency Soak Testing — `Done`
 - [ ] **JM-503** (`P0`, deps: `JM-302, JM-404, JM-501`): Sideload APK Packaging & Galaxy Tab S10 Lite QA Pass (`@Yuihirawasa`)
 - [ ] **JM-504** (`P0`, deps: `JM-403, JM-502`): Cross-Stack Numerical & Visual Parity Verification (`@Yuihirawasa`)
 
@@ -82,6 +82,7 @@
 - [x] **JM-404** (`P1`): Plot Rendering (`ResultsImage`/`ResultsSvg`) & Sandboxed HTML Fallback (`2026-12-30` — `JamoviHttpClient.fetchAnalysisResource`, `ResultsResourceRepository`, `SanitizedHtmlBuilder`, `PlatformPlotViews` [`BitmapFactory` + locked-down JS-disabled/network-blocked `WebView`], `ResultsPlotCard` zoom/pan/export & `MainActivity` SAF binary export; verified `36/36` `:shared:testDebugUnitTest`, `42/42` `:shared:jvmTest` incl. live Docker `scatr::scat` PNG fetch over HTTPS `/results/.../res/...`, and `:composeApp:assembleDebug` `14M` APK)
 - [x] **JM-405** (`P2`): Custom-JS `.jmo` Module Guard / WebView Fallback (`2026-12-30` — `ModuleCompatibilityChecker`, `JamoviComsClient.requestSettings`, `AnalysisSessionStore.openExternalModuleAnalysis`, `CustomJsModuleGuardCard`; verified `33/33` `:shared:testDebugUnitTest` & `38/38` `:shared:jvmTest` w/ `gamlj3::gamljMixed` fallback URL & non-crashing Compose state, `14M` APK)
 - [x] **JM-501** (`P1`): Offline Cached `.omv` Viewer & Reconnect Sync Banner (`2026-12-30` — `readZipEntries`, `OmvArchiveReader` [`metadata.json`, `xdata.json` labels, `data.bin` column-major `<d`/`<i`, `strings.bin` ID offsets, `<analysis>/analysis`, `<analysis>/resources/`], `OfflineSyncQueueManager`, offline tile hydration & optimistic queueing in `DataSetGridStore`/`AnalysisSessionStore`, reconnect replay & persistent offline banner/dialog in `JamoviWorkspaceState`/`App`; verified `36/36` `:shared:testDebugUnitTest`, `42/42` `:shared:jvmTest` incl. live Docker `.omv` export -> offline open -> edit queue -> reconnect replay, and `14M` APK)
+- [x] **JM-502** (`P0`): Server Memory, Engine Limit & Concurrency Soak Testing (`2026-12-30` — Fixed `Engine.__init__` `limit_analyses_duration` fallback & `Permissions` `None`/`''` integer parsing, added Compose env passthroughs + [`test_limits_and_soak.py`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/server/jamovi/tests/test_limits_and_soak.py) & [`Phase5ServerSoakAndLimitsIntegrationTest.kt`](file:///home/antigravity/rdhmuhammad/jamovi-mobile/mobile/shared/src/jvmTest/kotlin/org/jamovi/mobile/shared/live/Phase5ServerSoakAndLimitsIntegrationTest.kt); verified `86/86` server `pytest`, `44/44` `:shared:jvmTest` [`BayesFactor` `4829 ms`, `lavaan` CFA `1965 ms`, `anovaRM` `1816 ms`, `4`-session concurrent soak `5308 ms`, `maxRows`/`maxColumns` rejection], `36/36` `:shared:testDebugUnitTest`, `minimal` `2 GB` cgroup `644.4 MiB` peak, `default` `4 GB` cgroup `1,673.8 MiB` peak, `1s` timeout & `1200 MB` `RLIMIT_AS` clean error + recovery, and `14M` APK)
 
 ---
 

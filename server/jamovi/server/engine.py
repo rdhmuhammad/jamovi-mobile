@@ -101,8 +101,12 @@ class Engine:
         self._results_queue = Queue()
 
         dur_limit = self._config.get('analysis_duration_limit', None)
-        if dur_limit:
+        if dur_limit in (None, '', '0', 0):
+            dur_limit = self._config.get('limit_analyses_duration', None)
+        if dur_limit not in (None, '', '0', 0):
             dur_limit = int(dur_limit)
+        else:
+            dur_limit = None
         self._analysis_duration_limit = dur_limit
 
     async def start(self):
